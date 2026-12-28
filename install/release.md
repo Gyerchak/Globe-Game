@@ -1,9 +1,12 @@
-Globe · Age of Sail
+Globe 0.2.0 · World sandbox
 
-- Lead one of six maritime powers on a rotating Earth. Trade, settle ports, negotiate pacts and race for 160 prestige.
-- Host a private campaign for 2–6 people on desktop or run the dedicated Linux server.
-- Explore the Earth atlas and legacy hex grid.
+Choose **World sandbox** or press **B**. Start from the Earth atlas or build a seeded planet with adjustable sea level, age, core activity and radius. Develop towns over a simulated century, connect markets by road and watch trade, knowledge, migration and weather change.
 
-Windows x64 and Linux x86-64 require Vulkan. macOS uses Metal on Apple Silicon. The Mac app is ad hoc signed, without notarization. The Android ARM64 test APK and unsigned iOS ARM64 package are offline editions. iOS requires signing before installation. Android test signatures may change between releases.
+- Five overlays, an adjustable ten-minute clock, a charter and a separate sandbox save.
+- Age of Sail remains playable solo or through a private 2–6 player desktop server.
+- Windows x64 and Linux x86-64 use Vulkan. The Apple Silicon DMG uses Metal, is ad hoc signed and has no Apple notarization.
+- Android ARM64 test APK and unsigned iOS ARM64 builds are offline editions. iOS requires signing. Android test signatures may change between releases.
 
-Use SHA256SUMS to verify downloads. The source branch is rebuild-vulkan. See NOTICE.md for the adapted Copernicus WorldDEM-30 data and font credits.
+[World guide](https://github.com/Gyerchak/Globe-Game/blob/v0.2.0/docs/world.md) · [Hosting](https://github.com/Gyerchak/Globe-Game/blob/v0.2.0/docs/multiplayer.md) · [Earth credits](https://github.com/Gyerchak/Globe-Game/blob/v0.2.0/NOTICE.md)
+
+Use SHA256SUMS to verify the packages. The source branch is rebuild-vulkan.

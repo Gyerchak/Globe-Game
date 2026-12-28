@@ -1,10 +1,12 @@
 # Globe design checklist · 28 December 2026
 
-The solo campaign implements port expansion, trade, combat and research on a navigable Earth. The largest gap is world generation. The game imports terrain and assigns fixed ports, goods and powers. It has no simulation of how terrain, societies or countries form.
+The [world sandbox](world.md) adds a separate simulation to the original Age of Sail game. It covers seeded terrain with age, core and radius controls, drainage and erosion, latitude-dependent land and sea provinces, editable capitals, climate, weather, biomes, goods, soil, forests, settlement, population, AI countries, roads, migration, trade and knowledge spread. It uses the prototype clock with ten-minute steps, thirty-day months and fifteen speed settings plus pause. These are simplified gameplay models. Earth uses resampled elevations and generated societies. Ocean depth is illustrative.
+
+The following table records the state of the original **v0.1.0 maritime campaign** against the historical checklist. It does not rate later sandbox features.
 
 **Multiplayer** comes from the current request. The [hosted mode](multiplayer.md) adds two to six people, a dedicated or in-game host, a lobby, rotating turns and consent for player trade pacts. Those decisions are new. No recovered historical specification established the player count or networking rules. The checklist below covers the underlying solo simulation.
 
-## June 29 plan against the solo game
+## June 29 plan against the original maritime campaign
 
 Line numbers refer to the original Polish `.Ignore/World Gen.txt`, including blank lines. **Implemented** means the named capability exists in the source. **Partial** identifies the narrower behavior available. **Missing** means no corresponding system was found in the reviewed code. These are source checks, not a new playtest.
 

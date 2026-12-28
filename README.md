@@ -1,10 +1,18 @@
-# Globe · Age of Sail
+# Globe
+
+[Download the latest release](https://github.com/Gyerchak/Globe-Game/releases/latest) · [World sandbox](docs/world.md) · [Hosted play](docs/multiplayer.md) · [Notices](NOTICE.md)
+
+Choose **World sandbox** to generate a planet or simulate societies on Earth. Study weather, build roads and schools, move your capital and direct a century of development. The simulation starts paused. Click **Play** to begin.
+
+![World simulation](docs/earth.png)
+
+## Age of Sail
 
 Command one of six maritime powers on a rotating Earth. Settle ports, secure trade goods, negotiate pacts and take territory. You have two orders each year. Reach 160 prestige first or lead the standings at the end of 1550.
 
 ![Globe with the Baltic League selected](docs/menu.png)
 
-## Play
+## First voyage
 
 Run `./Globe` from this folder. The executable finds shaders and data relative to itself. For the first voyage, choose **Baltic League** and **Begin campaign**.
 
@@ -42,11 +50,23 @@ Use **Explore Earth** for a free camera without turns. **World** resets to a vie
 | F or F11, F2, F3 | Fullscreen, hide HUD, performance readout |
 | F5, F9 | Write or restore a manual save |
 
-**Continue campaign** opens `saves/voyage.sav`. Starting a new campaign replaces this autosave. The separate manual slot is `saves/charter.sav`. Saves replay the recorded orders, so ruleset changes can affect compatibility. Display preferences live in `settings.cfg`. The game directory must be writable for saves.
+**Continue campaign** opens `saves/voyage.sav`. Starting a new campaign replaces this autosave. The separate manual slot is `saves/charter.sav`. Saves replay the recorded orders, so ruleset changes can affect compatibility. Display preferences live in `settings.cfg`. Installed builds keep saves and preferences under the SDL user data folder for Gyerchak/Globe. A Linux source checkout keeps them beside the game.
+
+## Downloads
+
+| Platform | Package |
+| --- | --- |
+| Windows x64 | Inno Setup installer |
+| Linux x86-64 | AppImage, portable tarball, Arch, DEB, RPM and offline container |
+| macOS Apple Silicon | DMG, ad hoc signed and not notarized |
+| Android ARM64 | Offline test APK. A new debug signature may require a reinstall |
+| iOS ARM64 | Offline unsigned IPA. Sign before installation |
+
+The Linux helper verifies its downloads. Run `bash globe-linux.sh portable` for a per-user installation. Native package options are `arch`, `ubuntu`, `debian` and `fedora`. The container helper accepts the downloaded container archive and `client` or `server`. Keep your saves when upgrading.
 
 ## Build on Linux
 
-Use Make, a C++23 compiler with `std::format`, SDL 3.4+, Vulkan with a working graphics driver, GLM, FreeType, libpng, pkg-config, glslc, ZeroMQ with CURVE and libsodium. On this Arch-based system the relevant packages are `base-devel sdl3 vulkan-icd-loader glm freetype2 libpng shaderc ttf-dejavu zeromq libsodium`. The preferred fonts are `ttf-liberation`, `ttf-charis` and `ttf-dejavu`. The current font search uses Arch's system font directories. Tests also use `spirv-tools` and GPU validation uses `vulkan-validation-layers`.
+Use Make, a C++23 compiler with `std::format`, SDL 3.4+, Vulkan with a working graphics driver, GLM, FreeType, libpng, pkg-config, glslc, ZeroMQ with CURVE and libsodium. On this Arch-based system the relevant packages are `base-devel sdl3 vulkan-icd-loader glm freetype2 libpng shaderc ttf-dejavu zeromq libsodium`. The standard fonts ship with the game. Tests also use `spirv-tools` and GPU validation uses `vulkan-validation-layers`.
 
 ```sh
 make -j5
@@ -56,7 +76,7 @@ make test
 ./Globe --size 1920 1080 --benchmark 2400
 ```
 
-Make builds `Globe`, `.obj/`, `.shaders/` and a 139 MiB map cache at `.data/earth.map`. Keep the executable, `.data/`, `.shaders/` and optional local detail file together. If the cache is missing, run `make`. Use `make -B -j5` to replace a damaged cache or switch compilers. The SDL GPU device explicitly requests Vulkan.
+Make builds `Globe`, `.obj/`, `.shaders/` and a 139 MiB map cache at `.data/earth.map`. Keep the executable, `.data/`, `.shaders/` and optional local detail file together. If the cache is missing, run `make`. Use `make -B -j5` to replace a damaged cache or switch compilers. The Linux and Windows clients use Vulkan. Apple devices use Metal.
 
 ## Display performance
 
@@ -64,4 +84,4 @@ New profiles follow the display refresh rate with VSync. Existing profiles keep 
 
 The benchmark disables VSync when supported and exercises rotation, the campaign view, detailed terrain, UI hover, rapid panning and the hex grid. See [measurements and test conditions](docs/performance.md).
 
-The tracked 8K atlas and land ranges suffice for play. The recovered local build also uses a 1 GiB `assets/earth/detail.bin` for deep zoom. See the [map importer](import/README.md), [design sources](docs/rebuild.md) and [validation report](docs/verification.md). The MIT license covers the code. Verify map redistribution rights separately before publishing the local data.
+The tracked 8K atlas and land ranges suffice for play. The recovered local build also uses a 1 GiB `assets/earth/detail.bin` for deep zoom. See the [map importer](import/README.md), [design sources](docs/rebuild.md) and [validation report](docs/verification.md). The MIT license covers the code. See [data and font terms](NOTICE.md).
