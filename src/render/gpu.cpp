@@ -1,0 +1,368 @@
+#include "gpu.hpp"
+#include <png.h>
+#include <iostream>
+#include <fstream>
+#include <cstring>
+#include <bit>
+#include <span>
+#include <chrono>
+#include <thread>
+#include <utility>
+namespace globe {
+namespace {
+template <typename T> T check(T value) {
+    if (!value)
+        throw std::runtime_error(std::string("SDL Vulkan: ") + SDL_GetError());
+    return value;
+}
+constexpr int tileSide = 1536;
+constexpr char detailPath[] = "assets/earth/detail.bin";
+std::vector<uint8_t> loadAtlas() {
+    png_image img{};
+    img.version = PNG_IMAGE_VERSION;
+    if (!png_image_begin_read_from_file(&img, "assets/earth/atlas.png"))
+        throw std::runtime_error(std::string("Earth data: ") + img.message);
+    img.format = PNG_FORMAT_RGBA;
+    if (img.width != 8192 || img.height != 4096) {
+        png_image_free(&img);
+        throw std::runtime_error("Expected 8192 x 4096 Earth atlas");
+    }
+    std::vector<uint8_t> pixels(PNG_IMAGE_SIZE(img));
+    if (!png_image_finish_read(&img, nullptr, pixels.data(), 0, nullptr))
+        throw std::runtime_error(img.message);
+    return pixels;
+}
+uint8_t closest(std::span<const vec3> sites, vec3 p, uint8_t* runner = nullptr) {
+    float best = -2, second = -2;
+    uint8_t id = 0;
+    for (size_t j = 0; j < sites.size(); j++) {
+        auto v = glm::dot(p, sites[j]);
+        if (v > best) {
+            if (runner)
+                *runner = id;
+            second = best;
+            best = v;
+            id = j;
+        } else if (runner && v > second) {
+            second = v;
+            *runner = j;
+        }
+    }
+    return id;
+}
+} // namespace
+Geography::Geography(const Game& game) : cells(w * h) {
+    land.resize(Hex::stride * Hex::rows);
+    std::ifstream runs("assets/earth/land.txt");
+    int countLand = 0, previous = 0;
+    for (int id, len; runs >> id >> len;) {
+        if (id <= previous || len <= 0 || len > Hex::cols * Hex::rows || id > Hex::cols * Hex::rows - len + 1)
+            throw std::runtime_error("Invalid range in land.txt");
+        previous = id + len - 1;
+        countLand += len;
+        for (int i = id - 1; i < previous; i++) {
+            Hex hex{i % Hex::cols, i / Hex::cols};
+            land[hex.byte()] |= hex.bit();
+        }
+    }
+    if (countLand != 8035692)
+        throw std::runtime_error("Expected 8035692 land provinces in assets/earth/land.txt");
+    for (auto& port : game.ports)
+        ports.push_back(normal(port.lon, port.lat));
+    std::vector<vec3> water;
+    for (auto s : seas)
+        water.push_back(normal(s.lon, s.lat));
+    // Voronoi partition on the unit sphere. Longitude wraps without a seam.
+    std::vector<std::jthread> workers;
+    int count = std::clamp(std::thread::hardware_concurrency(), 1u, 6u);
+    for (int i = 0; i < count; i++)
+        workers.emplace_back([&, i] {
+            for (int y = i; y < h; y += count)
+                for (int x = 0; x < w; x++) {
+                    auto p = normal((x + .5f) * 360 / w - 180, 90 - (y + .5f) * 180 / h);
+                    auto& cell = cells[y * w + x];
+                    cell.port = closest(ports, p, &cell.second);
+                    cell.sea = closest(water, p);
+                }
+        });
+}
+Geography::Cell Geography::at(vec2 ll) const {
+    int x = int((ll.x / 360 + .5f) * w) % w, y = std::clamp(int((.5f - ll.y / 180) * h), 0, h - 1);
+    Cell cell = cells[y * w + x];
+    auto p = normal(ll.x, ll.y);
+    if (glm::dot(ports[cell.port] - ports[cell.second], p) < 0)
+        std::swap(cell.port, cell.second);
+    return cell;
+}
+SDL_GPUTexture* Gpu::texture(SDL_GPUTextureFormat f, Uint32 w, Uint32 h, bool mips, bool target) {
+    SDL_GPUTextureCreateInfo t{};
+    t.type = SDL_GPU_TEXTURETYPE_2D;
+    t.format = f;
+    t.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
+    if (target || mips)
+        t.usage |= SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
+    t.width = w;
+    t.height = h;
+    t.layer_count_or_depth = 1;
+    t.num_levels = mips ? std::bit_width(std::min(w, h)) : 1;
+    return check(SDL_CreateGPUTexture(dev, &t));
+}
+void Gpu::upload(SDL_GPUTexture* tex, void const* bytes, Uint32 w, Uint32 h, Uint32 bpp, bool mips) {
+    SDL_GPUTransferBufferCreateInfo t{SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, w * h * bpp, 0};
+    auto buf = check(SDL_CreateGPUTransferBuffer(dev, &t));
+    std::memcpy(check(SDL_MapGPUTransferBuffer(dev, buf, false)), bytes, t.size);
+    SDL_UnmapGPUTransferBuffer(dev, buf);
+    auto cmd = check(SDL_AcquireGPUCommandBuffer(dev));
+    auto pass = SDL_BeginGPUCopyPass(cmd);
+    SDL_GPUTextureTransferInfo source{buf, 0, 0, 0};
+    SDL_GPUTextureRegion dest{tex, 0, 0, 0, 0, 0, w, h, 1};
+    SDL_UploadToGPUTexture(pass, &source, &dest, true);
+    SDL_EndGPUCopyPass(pass);
+    if (mips)
+        SDL_GenerateMipmapsForGPUTexture(cmd, tex);
+    check(SDL_SubmitGPUCommandBuffer(cmd));
+    SDL_ReleaseGPUTransferBuffer(dev, buf);
+}
+SDL_GPUGraphicsPipeline* Gpu::pipeline(bool ui) {
+    auto shader = [&](bool frag) {
+        auto path = std::string(".shaders/") + (ui ? "ui" : "planet") + (frag ? ".frag.spv" : ".vert.spv");
+        std::ifstream in(path, std::ios::binary | std::ios::ate);
+        if (!in || in.tellg() <= 0)
+            throw std::runtime_error("Build missing shader " + path + " with make");
+        std::vector<Uint8> data(in.tellg());
+        in.seekg(0);
+        if (!in.read(reinterpret_cast<char*>(data.data()), data.size()))
+            throw std::runtime_error("Could not read " + path);
+        SDL_GPUShaderCreateInfo info{};
+        info.code = data.data();
+        info.code_size = data.size();
+        info.entrypoint = "main";
+        info.format = SDL_GPU_SHADERFORMAT_SPIRV;
+        info.stage = frag ? SDL_GPU_SHADERSTAGE_FRAGMENT : SDL_GPU_SHADERSTAGE_VERTEX;
+        info.num_samplers = frag ? (ui ? 1 : 4) : 0;
+        info.num_uniform_buffers = frag != ui;
+        return check(SDL_CreateGPUShader(dev, &info));
+    };
+    SDL_GPUGraphicsPipelineCreateInfo p{};
+    p.vertex_shader = shader(false);
+    p.fragment_shader = shader(true);
+    SDL_GPUColorTargetDescription color{};
+    color.format = format;
+    p.target_info.color_target_descriptions = &color;
+    p.target_info.num_color_targets = 1;
+    SDL_GPUVertexBufferDescription b{0, sizeof(Vertex), SDL_GPU_VERTEXINPUTRATE_VERTEX, 0};
+    SDL_GPUVertexAttribute attrs[] = {
+        {0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, offsetof(Vertex, p)},
+        {1, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, offsetof(Vertex, uv)},
+        {2, 0, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM, offsetof(Vertex, color)}};
+    if (ui) {
+        p.vertex_input_state = {&b, 1, attrs, 3};
+        auto& blend = color.blend_state;
+        blend.enable_blend = true;
+        blend.color_blend_op = blend.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
+        blend.src_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA;
+        blend.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+        blend.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+        blend.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+    }
+    auto result = SDL_CreateGPUGraphicsPipeline(dev, &p);
+    SDL_ReleaseGPUShader(dev, p.vertex_shader);
+    SDL_ReleaseGPUShader(dev, p.fragment_shader);
+    return check(result);
+}
+Gpu::Gpu(SDL_Window* w, Ink& ui, Geography& map, bool debug) : window(w) {
+    dev = check(SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV, debug, "vulkan"));
+    check(SDL_ClaimWindowForGPUDevice(dev, w));
+    format = SDL_GetGPUSwapchainTextureFormat(dev, w);
+    name = SDL_GetStringProperty(SDL_GetGPUDeviceProperties(dev), SDL_PROP_GPU_DEVICE_NAME_STRING, "GPU");
+    std::cout << SDL_GetGPUDeviceDriver(dev) << " / " << name << '\n';
+    globe = pipeline(false);
+    overlay = pipeline(true);
+    SDL_GPUSamplerCreateInfo s{};
+    s.address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+    s.address_mode_u = SDL_GPU_SAMPLERADDRESSMODE_REPEAT;
+    s.max_lod = 16;
+    point = check(SDL_CreateGPUSampler(dev, &s));
+    s.min_filter = s.mag_filter = SDL_GPU_FILTER_LINEAR;
+    s.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_LINEAR;
+    linear = check(SDL_CreateGPUSampler(dev, &s));
+    auto pixels = loadAtlas();
+    for (int y = 0; y < map.h; y++)
+        for (int x = 0; x < map.w; x++) {
+            auto p = &pixels[((y * 4 + 2) * 8192 + x * 4 + 2) * 4];
+            auto& cell = map.cells[y * map.w + x];
+            cell.land = p[2];
+        }
+    earth = texture(SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, 8192, 4096, true);
+    upload(earth, pixels.data(), 8192, 4096, 4, true);
+    provinces = texture(SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, map.w, map.h);
+    upload(provinces, map.cells.data(), map.w, map.h, 4);
+    hexes = texture(SDL_GPU_TEXTUREFORMAT_R8_UNORM, Hex::stride, Hex::rows);
+    upload(hexes, map.land.data(), Hex::stride, Hex::rows, 1);
+    glyphs = texture(SDL_GPU_TEXTUREFORMAT_R8_UNORM, ui.side, ui.side);
+    upload(glyphs, ui.atlas.data(), ui.side, ui.side, 1);
+    ui.atlas.clear();
+    ui.atlas.shrink_to_fit();
+    std::error_code ec;
+    fullDetail = std::filesystem::file_size(detailPath, ec) == 32768ULL * 32768;
+    detail = texture(SDL_GPU_TEXTUREFORMAT_R8_UNORM, tileSide, tileSide);
+    upload(detail, pixels.data(), tileSide, tileSide, 1);
+}
+void Gpu::updateDetail(Scene& scene, const Camera& cam) {
+    using namespace std::chrono_literals;
+    if (pending.valid() && pending.wait_for(0s) == std::future_status::ready) {
+        auto tile = pending.get();
+        if (tile.bytes.empty()) {
+            fullDetail = false;
+            return;
+        }
+        upload(detail, tile.bytes.data(), tileSide, tileSide, 1);
+        patch = {tile.x, tile.y};
+    }
+    if (!fullDetail || cam.altitude > .24f)
+        return;
+    auto uv = vec2(cam.lon / 360 + .5f, .5f - cam.lat / 180) * 32768.f;
+    if (!pending.valid() && (patch.x < 0 || std::abs(std::remainder(uv.x - patch.x, 32768.f)) > 320 ||
+                             std::abs(uv.y - patch.y) > 320)) {
+        pending = std::async(std::launch::async, [x = int(uv.x), y = int(uv.y)] {
+            Tile tile{x, y, std::vector<uint8_t>(tileSide * tileSide)};
+            std::ifstream in(detailPath, std::ios::binary);
+            int start = (x - tileSide / 2 + 32768) % 32768;
+            int first = std::min(tileSide, 32768 - start);
+            for (int j = 0; j < tileSide; j++) {
+                auto offset = 32768 * std::clamp(y - tileSide / 2 + j, 0, 32767);
+                auto dst = reinterpret_cast<char*>(tile.bytes.data() + j * tileSide);
+                in.seekg(offset + start);
+                in.read(dst, first);
+                if (first != tileSide) {
+                    in.seekg(offset);
+                    in.read(dst + first, tileSide - first);
+                }
+                if (!in) {
+                    tile.bytes.clear();
+                    break;
+                }
+            }
+            return tile;
+        });
+    }
+    if (patch.x >= 0)
+        scene.detail = {patch, tileSide, 1};
+}
+void Gpu::sync(bool enable) {
+    auto mode = SDL_GPU_PRESENTMODE_VSYNC;
+    if (!enable)
+        for (auto m : {SDL_GPU_PRESENTMODE_IMMEDIATE, SDL_GPU_PRESENTMODE_MAILBOX})
+            if (SDL_WindowSupportsGPUPresentMode(dev, window, m)) {
+                mode = m;
+                break;
+            }
+    check(SDL_SetGPUSwapchainParameters(dev, window, SDL_GPU_SWAPCHAINCOMPOSITION_SDR, mode));
+    vsync = mode == SDL_GPU_PRESENTMODE_VSYNC;
+}
+void Gpu::draw(Scene scene, const Camera& cam, const Ink& ui, const std::string& shot) {
+    updateDetail(scene, cam);
+    auto cmd = check(SDL_AcquireGPUCommandBuffer(dev));
+    SDL_GPUTexture* swap{};
+    Uint32 w, h;
+    check(SDL_WaitAndAcquireGPUSwapchainTexture(cmd, window, &swap, &w, &h));
+    if (!swap) {
+        check(SDL_SubmitGPUCommandBuffer(cmd));
+        return;
+    }
+    ++submitted;
+    scene.screen.z = w;
+    scene.screen.w = h;
+    auto size = Uint32(ui.vertices.size() * sizeof(Vertex));
+    if (size > capacity) {
+        if (capacity) {
+            SDL_ReleaseGPUBuffer(dev, vbo);
+            SDL_ReleaseGPUTransferBuffer(dev, transfer);
+        }
+        capacity = std::bit_ceil(std::max(65536u, size));
+        SDL_GPUBufferCreateInfo info{SDL_GPU_BUFFERUSAGE_VERTEX, capacity, 0};
+        vbo = check(SDL_CreateGPUBuffer(dev, &info));
+        SDL_GPUTransferBufferCreateInfo tx{SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, capacity, 0};
+        transfer = check(SDL_CreateGPUTransferBuffer(dev, &tx));
+    }
+    if (size) {
+        std::memcpy(check(SDL_MapGPUTransferBuffer(dev, transfer, true)), ui.vertices.data(), size);
+        SDL_UnmapGPUTransferBuffer(dev, transfer);
+        auto copy = SDL_BeginGPUCopyPass(cmd);
+        SDL_GPUTransferBufferLocation src{transfer, 0};
+        SDL_GPUBufferRegion region{vbo, 0, size};
+        SDL_UploadToGPUBuffer(copy, &src, &region, true);
+        SDL_EndGPUCopyPass(copy);
+    }
+    SDL_GPUColorTargetInfo target{};
+    target.texture = shot.empty() ? swap : texture(format, w, h, false, true);
+    target.load_op = SDL_GPU_LOADOP_DONT_CARE;
+    target.store_op = SDL_GPU_STOREOP_STORE;
+    auto pass = check(SDL_BeginGPURenderPass(cmd, &target, 1, nullptr));
+    SDL_BindGPUGraphicsPipeline(pass, globe);
+    SDL_GPUTextureSamplerBinding maps[] = {
+        {earth, linear}, {provinces, point}, {detail, linear}, {hexes, point}};
+    SDL_BindGPUFragmentSamplers(pass, 0, maps, 4);
+    SDL_PushGPUFragmentUniformData(cmd, 0, &scene, sizeof(scene));
+    SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
+    if (size) {
+        SDL_BindGPUGraphicsPipeline(pass, overlay);
+        SDL_GPUBufferBinding vb{vbo, 0};
+        SDL_BindGPUVertexBuffers(pass, 0, &vb, 1);
+        SDL_GPUTextureSamplerBinding font{glyphs, linear};
+        SDL_BindGPUFragmentSamplers(pass, 0, &font, 1);
+        SDL_PushGPUVertexUniformData(cmd, 0, &scene.screen, sizeof(vec4));
+        SDL_DrawGPUPrimitives(pass, ui.vertices.size(), 1, 0, 0);
+    }
+    SDL_EndGPURenderPass(pass);
+    if (shot.empty()) {
+        check(SDL_SubmitGPUCommandBuffer(cmd));
+        return;
+    }
+    SDL_GPUBlitInfo blit{};
+    blit.source = {target.texture, 0, 0, 0, 0, w, h};
+    blit.destination = {swap, 0, 0, 0, 0, w, h};
+    blit.load_op = SDL_GPU_LOADOP_DONT_CARE;
+    SDL_BlitGPUTexture(cmd, &blit);
+    SDL_GPUTransferBufferCreateInfo tx{SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, w * h * 4, 0};
+    auto read = check(SDL_CreateGPUTransferBuffer(dev, &tx));
+    auto copy = SDL_BeginGPUCopyPass(cmd);
+    SDL_GPUTextureRegion src{target.texture, 0, 0, 0, 0, 0, w, h, 1};
+    SDL_GPUTextureTransferInfo dst{read, 0, 0, 0};
+    SDL_DownloadFromGPUTexture(copy, &src, &dst);
+    SDL_EndGPUCopyPass(copy);
+    auto fence = check(SDL_SubmitGPUCommandBufferAndAcquireFence(cmd));
+    check(SDL_WaitForGPUFences(dev, true, &fence, 1));
+    SDL_ReleaseGPUFence(dev, fence);
+    auto pixels = check(SDL_MapGPUTransferBuffer(dev, read, false));
+    png_image pic{};
+    pic.version = PNG_IMAGE_VERSION;
+    pic.width = w;
+    pic.height = h;
+    pic.format = format == SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM ? PNG_FORMAT_BGRA : PNG_FORMAT_RGBA;
+    bool ok = png_image_write_to_file(&pic, shot.c_str(), false, pixels, 0, nullptr);
+    SDL_UnmapGPUTransferBuffer(dev, read);
+    SDL_ReleaseGPUTransferBuffer(dev, read);
+    SDL_ReleaseGPUTexture(dev, target.texture);
+    if (!ok)
+        throw std::runtime_error(pic.message);
+}
+void Gpu::wait() {
+    check(SDL_WaitForGPUIdle(dev));
+}
+Gpu::~Gpu() {
+    SDL_WaitForGPUIdle(dev);
+    if (capacity) {
+        SDL_ReleaseGPUBuffer(dev, vbo);
+        SDL_ReleaseGPUTransferBuffer(dev, transfer);
+    }
+    for (auto tex : {earth, provinces, glyphs, detail, hexes})
+        SDL_ReleaseGPUTexture(dev, tex);
+    for (auto pipe : {globe, overlay})
+        SDL_ReleaseGPUGraphicsPipeline(dev, pipe);
+    for (auto s : {point, linear})
+        SDL_ReleaseGPUSampler(dev, s);
+    SDL_ReleaseWindowFromGPUDevice(dev, window);
+    SDL_DestroyGPUDevice(dev);
+}
+} // namespace globe

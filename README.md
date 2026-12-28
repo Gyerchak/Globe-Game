@@ -1,1 +1,54 @@
+# Globe · Age of Sail
 
+Command one of six maritime powers on a rotating Earth. Settle ports, secure trade goods, negotiate pacts and take territory. You have two orders each year. Reach 160 prestige first or lead the standings at the end of 1550.
+
+![Globe with the Baltic League selected](docs/title.png)
+
+## Play
+
+Run `./Globe` from this folder. The executable finds shaders and data relative to itself. For the first voyage, choose **Baltic League** and **Begin campaign**.
+
+1. Click **Riga** on the map or in Connected Ports, then **Settle**.
+2. Select **Gdansk** and **Build market**. You should have 38 gold remaining.
+3. Choose **End year**. You now have 51 gold. Keeping grain and timber through 1503 earns a contract payment.
+4. Open **Standings** and click a rival to visit its ports. Or expand west out of the Baltic via Copenhagen.
+
+See the [campaign rules](src/game/RULES.md) for costs, defenses, contracts, trade and victory scoring. Names and borders are stylized. This is a single-player alternate history.
+
+![Copenhagen selected after the first year](docs/campaign.png)
+
+## Explore Earth
+
+Use **Explore Earth** for a free camera without turns. **World** resets to a view that includes both Sweden and South Africa. Press **L** once for geographic lines and the 32K survey grid, twice for the old hex province IDs. Zoom in until individual cells become visible. The campaign uses 99 strategic port regions. The finer legacy hexes are for geographic inspection.
+
+| Control | Action |
+| --- | --- |
+| Right drag or WASD | Orbit |
+| Wheel or Z / X | Zoom |
+| Middle drag, Shift + right drag or Ctrl + WASD | Pan |
+| Q / E, Shift | Roll, faster keyboard movement |
+| Left click, double click | Select, center |
+| R, Home, left / right | World, selected port, cycle owned ports |
+| G, L, T, N | Map layer, grid, routes, port names |
+| 1 through 4, Space | Issue a listed order, end the year |
+| Tab, H, Esc | Standings, guide, menu or back |
+| F or F11, F2, F3 | Fullscreen, hide HUD, performance readout |
+| F5, F9 | Write or restore a manual save |
+
+**Continue campaign** opens `saves/voyage.sav`. Starting a new campaign replaces this autosave. The separate manual slot is `saves/charter.sav`. Saves replay the recorded orders, so ruleset changes can affect compatibility. Display preferences live in `settings.cfg`. The game directory must be writable for saves.
+
+## Build on Linux
+
+Use Make, a C++23 compiler with `std::format`, SDL 3.4+, Vulkan with a working graphics driver, GLM, FreeType, libpng, pkg-config and glslc. On this Arch-based system the relevant packages are `base-devel sdl3 vulkan-icd-loader glm freetype2 libpng shaderc ttf-dejavu`. The preferred fonts are `ttf-liberation`, `ttf-charis` and `ttf-dejavu`. The current font search uses Arch's system font directories. Tests also use `spirv-tools` and GPU validation uses `vulkan-validation-layers`.
+
+```sh
+make -j5
+./Globe
+make test
+./Globe --validate --smoke
+./Globe --size 1920 1080 --benchmark 2400
+```
+
+All build outputs stay in `.obj/`, `.shaders/` and `Globe`. Force a rebuild with `make -B -j5` when switching compilers. The SDL GPU device explicitly requests Vulkan. There is no OpenGL fallback.
+
+The tracked 8K atlas and land ranges suffice for play. The recovered local build also uses a 1 GiB `assets/earth/detail.bin` for deep zoom. See the [map importer](import/README.md), [design sources](docs/rebuild.md) and [validation report](docs/verification.md). The MIT license covers the code. Verify map redistribution rights separately before publishing the local data.

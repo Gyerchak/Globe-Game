@@ -1,0 +1,259 @@
+#include "app.hpp"
+#include <iostream>
+#include <chrono>
+#include <algorithm>
+#include <format>
+#include <filesystem>
+#include <memory>
+#include <stdexcept>
+#include <vector>
+
+namespace globe {
+using Clock = std::chrono::steady_clock;
+void App::sample(string_view view) {
+    if (view == "title")
+        home();
+    else if (view == "resume") {
+        home();
+        canResume = true;
+    } else if (view == "andes") {
+        home();
+        choice = 5;
+    } else if (view == "atlas")
+        atlas();
+    else if (view == "survey" || view == "hex") {
+        mouse = {594, 365};
+        atlas();
+        cam.lon = 14.75;
+        cam.lat = 46.3;
+        cam.altitude = cam.target = view == "hex" ? .042f : .009f;
+        grid = view == "hex" ? 2 : 1;
+    } else {
+        start();
+        if (view == "world")
+            world();
+        if (view == "ledger")
+            panel = Panel::Ledger;
+        if (view == "help")
+            panel = Panel::Help;
+        if (view == "menu")
+            panel = Panel::Menu;
+        if (view == "defeat") {
+            while (!game.over)
+                game.endTurn();
+            panel = Panel::Result;
+        }
+        if (view == "trade") {
+            focus(1);
+            order(Order::Settle);
+            focus(0);
+            order(Order::Market);
+            advance();
+            focus(4);
+        }
+    }
+}
+void App::benchmark(int frames) {
+    gpu.sync(false);
+    int w, h;
+    SDL_GetWindowSizeInPixels(window, &w, &h);
+    std::cout << w << " x " << h << " VSync " << (gpu.vsync ? "on" : "off") << '\n';
+    for (auto scene : {"atlas", "campaign", "survey"}) {
+        sample(scene);
+        auto draw = [&] {
+            if (mode == Mode::Atlas)
+                cam.lon += cam.altitude * .14f;
+            else
+                cam.lon += .028f;
+            frame(1.f / 120);
+        };
+        for (int i = 0; i < 60; i++)
+            draw();
+        gpu.wait();
+        std::vector<double> times;
+        times.reserve(frames);
+        int submitted = gpu.submitted;
+        auto start = Clock::now(), last = start;
+        for (int i = 0; i < frames; i++) {
+            draw();
+            auto now = Clock::now();
+            times.push_back(std::chrono::duration<double, std::milli>(now - last).count());
+            last = now;
+        }
+        gpu.wait();
+        if (gpu.submitted - submitted != frames)
+            throw std::runtime_error("Swapchain unavailable during benchmark");
+        double total = std::chrono::duration<double>(Clock::now() - start).count();
+        std::ranges::sort(times);
+        std::cout << std::format("{} | {} frames | {:.1f} fps | mean {:.2f} ms | p95 submit {:.2f} ms\n",
+                                 scene, frames, frames / total, total * 1000 / frames,
+                                 times[frames * 95 / 100]);
+    }
+}
+void App::smoke() {
+    auto require = [](bool pass, string_view what) {
+        if (!pass)
+            throw std::runtime_error(std::string("UI test: ") + std::string(what));
+    };
+    auto press = [&](float x, float y) {
+        SDL_Event e{};
+        e.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+        e.button.button = SDL_BUTTON_LEFT;
+        e.button.x = x * scale;
+        e.button.y = y * scale;
+        e.button.clicks = 1;
+        event(e);
+        frame(.016f);
+    };
+    frame(.016f);
+    press(width * .063f + 167, height / 2 + 142);
+    require(mode == Mode::Campaign, "begin campaign");
+    auto riga = cam.project(map.ports[1]);
+    require(bool(riga), "Riga visible");
+    press(riga->x, riga->y);
+    require(selected == 1, "click Riga marker");
+    press(110, 260);
+    require(game.ports[1].owner == 0 && game.nations[0].gold == 53, "settle Riga");
+    press(89, 498);
+    require(selected == 0, "return via connected port");
+    press(110, 260);
+    require(game.ports[0].market == 1 && game.actions == 0, "build market");
+    press(width - 100, height - 55);
+    require(game.year == 1501 && game.nations[0].gold == 51, "collect income");
+    press(width - 150, 35);
+    require(panel == Panel::Ledger, "standings");
+    key(SDLK_ESCAPE);
+    key(SDLK_R);
+    frame(.016f);
+    require(cam.project(normal(18.06, 59.33)).has_value() && cam.project(normal(18.42, -33.92)).has_value(),
+            "world view");
+    auto before = cam.project(map.ports[0]);
+    require(bool(before), "Gdansk visible from world view");
+    mouse = *before;
+    SDL_Event wheel{};
+    wheel.type = SDL_EVENT_MOUSE_WHEEL;
+    wheel.wheel.y = 3;
+    event(wheel);
+    for (int i = 0; i < 18; i++)
+        frame(.05f);
+    auto after = cam.project(map.ports[0]);
+    require(after && glm::distance(*before, *after) < 2, "wheel zoom stays on Gdansk");
+    key(SDLK_H);
+    frame(.016f);
+    key(SDLK_ESCAPE);
+    key(SDLK_ESCAPE);
+    frame(.016f);
+    key(SDLK_ESCAPE);
+    require(map.isLand(Hex::at({21.01f, 52.23f})) && !map.isLand(Hex::at({-147.f, 0.f})),
+            "land and ocean masks");
+    for (auto view : {"survey", "hex", "atlas", "trade", "world", "title"}) {
+        sample(view);
+        frame(.016f);
+    }
+    gpu.wait();
+    std::cout << "Input, rendering, campaign and navigation smoke tests passed\n";
+}
+} // namespace globe
+
+int main(int argc, char** argv) {
+    try {
+        std::string view = "title", shot;
+        int w = 1440, h = 864, frames = 0;
+        bool debug = false, smoke = false;
+        for (int i = 1; i < argc; i++) {
+            std::string a = argv[i];
+            if (a == "--validate")
+                debug = true;
+            else if (a == "--smoke")
+                smoke = true;
+            else if (a == "--benchmark" && i + 1 < argc)
+                frames = std::clamp(std::stoi(argv[++i]), 50, 5000);
+            else if (a == "--capture" && i + 2 < argc) {
+                view = argv[++i];
+                shot = std::filesystem::absolute(argv[++i]);
+            } else if (a == "--size" && i + 2 < argc) {
+                w = std::clamp(std::stoi(argv[++i]), 960, 7680);
+                h = std::clamp(std::stoi(argv[++i]), 540, 4320);
+            } else
+                throw std::runtime_error("Usage: Globe [--validate] [--size W H] [--smoke | --benchmark "
+                                         "frames | --capture view out.png]");
+        }
+        bool test = smoke || frames || !shot.empty();
+        if (!SDL_Init(SDL_INIT_VIDEO))
+            throw std::runtime_error(SDL_GetError());
+        struct Cleanup {
+            ~Cleanup() { SDL_Quit(); }
+        } cleanup;
+        std::filesystem::current_path(SDL_GetBasePath());
+        auto flags = SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE;
+        if (test)
+            flags |= SDL_WINDOW_NOT_FOCUSABLE | SDL_WINDOW_BORDERLESS;
+        std::unique_ptr<SDL_Window, decltype(&SDL_DestroyWindow)> window(
+            SDL_CreateWindow("Globe  /  Age of Sail", w, h, flags), SDL_DestroyWindow);
+        if (!window)
+            throw std::runtime_error(SDL_GetError());
+        SDL_SetWindowMinimumSize(window.get(), 960, 540);
+        globe::App app(window.get(), debug, test);
+        if (smoke) {
+            app.smoke();
+            return 0;
+        }
+        if (frames) {
+            app.benchmark(frames);
+            return 0;
+        }
+        if (!shot.empty()) {
+            app.sample(view);
+            for (int i = 0; i < 6; i++) {
+                SDL_PumpEvents();
+                app.frame(.016f);
+                SDL_Delay(12);
+            }
+            app.frame(0, shot);
+            return 0;
+        }
+        using namespace std::chrono;
+        auto previous = globe::Clock::now(), sample = previous;
+        int count = 0;
+        bool first = true;
+        while (!app.quit) {
+            SDL_Event e;
+            if (!first && !app.active()) {
+                // A static strategy board needs no continuous presentation.
+                if (!SDL_WaitEventTimeout(&e, 500))
+                    continue;
+                app.event(e);
+                previous = globe::Clock::now() - milliseconds(8);
+            }
+            auto begin = globe::Clock::now();
+            while (SDL_PollEvent(&e))
+                app.event(e);
+            if (SDL_GetWindowFlags(window.get()) & SDL_WINDOW_MINIMIZED) {
+                if (SDL_WaitEventTimeout(&e, 250))
+                    app.event(e);
+                continue;
+            }
+            float dt = std::min(duration<float>(begin - previous).count(), .075f);
+            previous = begin;
+            app.frame(dt);
+            first = false;
+            ++count;
+            if (auto t = duration<float>(begin - sample).count(); t >= .5f) {
+                app.fps = count / t;
+                count = 0;
+                sample = begin;
+            }
+            int limit = SDL_GetWindowFlags(window.get()) & SDL_WINDOW_INPUT_FOCUS ? app.cap : 10;
+            if (limit) {
+                auto sleep =
+                    1000000000LL / limit - duration_cast<nanoseconds>(globe::Clock::now() - begin).count();
+                if (sleep > 0)
+                    SDL_DelayPrecise(sleep);
+            }
+        }
+        return 0;
+    } catch (const std::exception& e) {
+        std::cerr << "Globe: " << e.what() << '\n';
+        return 1;
+    }
+}

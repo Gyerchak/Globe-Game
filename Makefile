@@ -1,47 +1,31 @@
-CXX      := g++
-CXXFLAGS := -std=c++20 -O3 -Iinclude -Isrc -I/usr/include/vulkan -I/usr/include/glm
-LDFLAGS  := -lgdal -lvulkan -lglfw
-
-TARGET   := Globe
-SRCDIR   := src
-OBJDIR   := .obj
-
-# Collect all .cpp sources recursively
-SRCS     := $(shell find $(SRCDIR) -name '*.cpp')
-OBJS     := $(patsubst $(SRCDIR)/%.cpp,$(OBJDIR)/%.o,$(SRCS))
-
-# Shader files
-SHADER_SRCDIR := src/shaders
-SHADER_OUTDIR := .shaders
-VERT_SRC := $(wildcard $(SHADER_SRCDIR)/*.vert)
-FRAG_SRC := $(wildcard $(SHADER_SRCDIR)/*.frag)
-SHADER_OUT := $(patsubst $(SHADER_SRCDIR)/%.vert,$(SHADER_OUTDIR)/%.spv,$(VERT_SRC)) \
-			 $(patsubst $(SHADER_SRCDIR)/%.frag,$(SHADER_OUTDIR)/%.spv,$(FRAG_SRC))
-
-# ✅ Now shaders are part of the default build
-all: shaders $(TARGET)
-
-$(TARGET): $(OBJS)
-	$(CXX) $(CXXFLAGS) $^ -o $@ $(LDFLAGS)
-
-$(OBJDIR)/%.o: $(SRCDIR)/%.cpp $(SRCDIR)/GlobeApp.h | $(OBJDIR)
-	mkdir -p $(dir $@)
-	$(CXX) $(CXXFLAGS) -c $< -o $@
-
-$(OBJDIR):
-	mkdir -p $(OBJDIR)
-
-# Compile all shaders
-shaders: $(SHADER_OUT)
-
-$(SHADER_OUTDIR)/%.spv: $(SHADER_SRCDIR)/%.vert
-	glslc $< -o $@
-
-$(SHADER_OUTDIR)/%.spv: $(SHADER_SRCDIR)/%.frag
-	glslc $< -o $@
-
-.PHONY: clean shaders
-clean:
-	rm -rf $(OBJDIR) $(TARGET) .shaders/*.spv
-
-.DEFAULT_GOAL := all
+CXX ?= g++
+PKGS := sdl3 freetype2 libpng
+CPPFLAGS += -Isrc $(shell pkg-config --cflags $(PKGS))
+CXXFLAGS := -std=c++23 -Wall -Wextra -Wpedantic -Wshadow -O3 -flto=auto -DNDEBUG $(EXTRA_FLAGS)
+LDLIBS := $(shell pkg-config --libs $(PKGS)) -pthread
+SOURCES := $(wildcard src/*.cpp src/render/*.cpp) src/game/game.cpp
+OBJECTS := $(patsubst src/%.cpp,.obj/%.o,$(SOURCES))
+SHADERS := $(patsubst src/shaders/%,.shaders/%.spv,$(wildcard src/shaders/*.vert src/shaders/*.frag))
+export TMPDIR := $(CURDIR)/.obj
+.PHONY: all test validate
+all: Globe
+Globe: $(OBJECTS) $(SHADERS)
+	$(CXX) $(CXXFLAGS) $(OBJECTS) $(LDLIBS) -o $@
+.obj/%.o: src/%.cpp
+	@mkdir -p $(@D)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -MMD -MP -c $< -o $@
+.shaders/%.spv: src/shaders/%
+	@mkdir -p $(@D) .obj
+	glslc --target-env=vulkan1.0 -O $< -o $@
+validate: $(SHADERS)
+	@for s in $^; do spirv-val --target-env vulkan1.0 $$s || exit 1; done
+.obj/sim-tests: src/game/game.cpp src/game/tests.cpp src/game/game.hpp
+	@mkdir -p .obj
+	$(CXX) $(CPPFLAGS) -std=c++23 -O2 -Wall -Wextra src/game/game.cpp src/game/tests.cpp -o $@
+.obj/map-tests: tests/map.cpp src/map.hpp
+	@mkdir -p .obj
+	$(CXX) $(CPPFLAGS) -std=c++23 -O2 -Wall -Wextra tests/map.cpp -o $@
+test: validate .obj/sim-tests .obj/map-tests
+	.obj/map-tests
+	.obj/sim-tests .obj
+-include $(OBJECTS:.o=.d)

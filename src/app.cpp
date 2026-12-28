@@ -1,0 +1,490 @@
+#include "app.hpp"
+#include <algorithm>
+#include <fstream>
+#include <format>
+#include <iostream>
+#include <stdexcept>
+#include <numbers>
+namespace globe {
+using std::format;
+using std::string;
+using std::to_string;
+namespace {
+constexpr char autosave[] = "saves/voyage.sav";
+constexpr char manualsave[] = "saves/charter.sav";
+} // namespace
+App::App(SDL_Window* w, bool debug, bool test) : window(w), map(game), gpu(w, ui, map, debug), quiet(test) {
+    if (!quiet) {
+        std::filesystem::create_directories("saves");
+        canResume = std::filesystem::exists(autosave);
+        hasSave = std::filesystem::exists(manualsave);
+        settings(false);
+        if (SDL_InitSubSystem(SDL_INIT_AUDIO)) {
+            SDL_AudioSpec spec{SDL_AUDIO_F32, 1, 48000};
+            audio = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
+            if (audio)
+                SDL_ResumeAudioStreamDevice(audio);
+        }
+    }
+    pointer = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_POINTER);
+    normalCursor = SDL_GetDefaultCursor();
+}
+App::~App() {
+    if (!quiet)
+        settings(true);
+    if (audio)
+        SDL_DestroyAudioStream(audio);
+    if (pointer)
+        SDL_DestroyCursor(pointer);
+}
+void App::settings(bool write) {
+    if (write) {
+        std::ofstream out("settings.cfg");
+        out << cap << " " << gpu.vsync << " " << relief << " " << routes << " " << labels << '\n';
+    } else {
+        bool sync = true;
+        if (std::ifstream("settings.cfg") >> cap >> sync >> relief >> routes >> labels) {
+            relief = std::clamp(relief, 0.f, 6.f);
+            if (cap != 60 && cap != 120 && cap != 0)
+                cap = 120;
+            if (!sync)
+                gpu.sync(false);
+        }
+    }
+}
+void App::sound(bool resolve) {
+    if (!audio || SDL_GetAudioStreamQueued(audio) > 24000)
+        return;
+    std::array<float, 7200> data{};
+    for (int i = 0; i < int(data.size()); i++) {
+        float t = i / 48000.f;
+        data[i] = .12f * std::sin((resolve ? 2900.f : 4900.f) * t + 2 * std::sin(t * 620.f)) *
+                  std::exp(-t * (resolve ? 36.f : 95.f));
+    }
+    SDL_PutAudioStreamData(audio, data.data(), sizeof(data));
+}
+void App::message(string s) {
+    notice = std::move(s);
+    noticeLeft = 3;
+}
+void App::gridMode() {
+    grid = (grid + 1) % 3;
+    if (grid == 1)
+        message("Survey grid   /   Zoom in to see individual cells");
+    if (grid == 2)
+        message("Legacy hexes   /   Zoom in to inspect land and sea IDs");
+}
+void App::focus(int id, bool move) {
+    selected = id;
+    if (!move)
+        return;
+    wheelAnchor.reset();
+    auto& p = game.ports[id];
+    cam.lon = p.lon;
+    cam.lat = p.lat;
+    cam.pan = {};
+    cam.roll = 0;
+    cam.altitude = cam.target = .44f;
+}
+void App::world() {
+    cam = Camera{};
+    wheelAnchor.reset();
+}
+void App::home() {
+    mode = Mode::Title;
+    panel = Panel::None;
+    hidden = false;
+    grid = 0;
+    layer = 0;
+    world();
+    noticeLeft = 0;
+}
+void App::start() {
+    game = Game(choice);
+    mode = Mode::Campaign;
+    panel = Panel::None;
+    hidden = false;
+    layer = 1;
+    grid = 0;
+    focus(game.nations[choice].home);
+    save(false);
+}
+void App::atlas() {
+    mode = Mode::Atlas;
+    panel = Panel::None;
+    world();
+    hidden = false;
+    layer = 0;
+    grid = 0;
+}
+void App::save(bool manual) {
+    if (quiet || mode != Mode::Campaign)
+        return;
+    if (!game.save(manual ? manualsave : autosave)) {
+        message("Could not save your campaign");
+        return;
+    }
+    if (manual) {
+        hasSave = true;
+        message("Campaign saved   /   F9 to restore");
+    } else
+        canResume = true;
+}
+void App::load(bool manual) {
+    if (!game.load(manual ? manualsave : autosave)) {
+        message("Save missing or unreadable");
+        return;
+    }
+    mode = Mode::Campaign;
+    panel = game.over ? Panel::Result : Panel::None;
+    hidden = false;
+    layer = 1;
+    choice = game.human;
+    int id = game.nations[choice].home;
+    if (game.ports[id].owner != choice)
+        for (int i = 0; i < int(game.ports.size()); i++)
+            if (game.ports[i].owner == choice) {
+                id = i;
+                break;
+            }
+    focus(id);
+    message("Campaign restored");
+    if (manual)
+        save(false);
+}
+void App::cycle(int dir) {
+    int n = int(game.ports.size());
+    for (int i = 1; i <= n; i++) {
+        int id = (selected + dir * i + n) % n;
+        if (game.ports[id].owner == game.human) {
+            focus(id);
+            break;
+        }
+    }
+}
+void App::order(Order id) {
+    if (game.act(selected, id)) {
+        message(game.log.front());
+        save(false);
+        if (game.over)
+            panel = Panel::Result;
+    }
+}
+void App::advance() {
+    if (game.over)
+        return;
+    game.endTurn();
+    sound(true);
+    if (game.over)
+        panel = Panel::Result;
+    else if (game.ports[selected].owner >= 0 && game.ports[selected].owner != game.human &&
+             game.log.front().find("took") != string::npos)
+        message(game.log.front());
+    else
+        message(format("{}   /   {} gold in the treasury", game.year, game.nations[game.human].gold));
+    save(false);
+}
+void App::key(SDL_Keycode k) {
+    if (k == SDLK_F || k == SDLK_F11) {
+        SDL_SetWindowFullscreen(window, !(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN));
+        return;
+    }
+    if (k == SDLK_F3) {
+        diagnostics = !diagnostics;
+        return;
+    }
+    if (k == SDLK_ESCAPE) {
+        if (panel != Panel::None) {
+            panel = Panel::None;
+            return;
+        }
+        if (hidden) {
+            hidden = false;
+            return;
+        }
+        if (mode == Mode::Atlas) {
+            home();
+            return;
+        }
+        panel = Panel::Menu;
+        return;
+    }
+    if (k == SDLK_H || k == SDLK_F1) {
+        panel = panel == Panel::Help ? Panel::None : Panel::Help;
+        return;
+    }
+    if (k == SDLK_TAB && mode == Mode::Campaign) {
+        panel = panel == Panel::Ledger ? Panel::None : Panel::Ledger;
+        return;
+    }
+    if (panel != Panel::None)
+        return;
+    if (mode == Mode::Title) {
+        if (k == SDLK_RETURN) {
+            if (canResume)
+                load(false);
+            else
+                start();
+        }
+        if (k == SDLK_LEFT || k == SDLK_RIGHT)
+            choice = (choice + (k == SDLK_LEFT ? 5 : 1)) % 6;
+        return;
+    }
+    if (k == SDLK_R)
+        world();
+    if (k == SDLK_L)
+        gridMode();
+    if (k == SDLK_G)
+        layer = (layer + 1) % 3;
+    if (k == SDLK_T)
+        routes = !routes;
+    if (k == SDLK_N)
+        labels = !labels;
+    if (k == SDLK_F2)
+        hidden = !hidden;
+    if (mode != Mode::Campaign)
+        return;
+    if (k == SDLK_HOME)
+        focus(selected);
+    if (k == SDLK_LEFT || k == SDLK_RIGHT)
+        cycle(k == SDLK_LEFT ? -1 : 1);
+    if (k == SDLK_SPACE || k == SDLK_RETURN)
+        advance();
+    if (k == SDLK_F5)
+        save(true);
+    if (k == SDLK_F9)
+        load(true);
+    if (k >= SDLK_1 && k <= SDLK_4) {
+        auto orders = game.orders(selected);
+        if (k - SDLK_1 < orders.size())
+            order(orders[k - SDLK_1].id);
+    }
+}
+void App::click(int count) {
+    for (auto it = spots.rbegin(); it != spots.rend(); ++it)
+        if (it->box.has(mouse)) {
+            if (it->fire) {
+                sound();
+                it->fire();
+            }
+            return;
+        }
+    if (panel != Panel::None || mode == Mode::Title)
+        return;
+    if (mode == Mode::Campaign && !hidden) {
+        for (auto it = markers.rbegin(); it != markers.rend(); ++it)
+            if (it->first.has(mouse)) {
+                focus(it->second, count > 1);
+                sound();
+                return;
+            }
+    }
+    if (auto p = cam.pick(mouse)) {
+        auto ll = coords(*p);
+        auto cell = map.at(ll);
+        if (mode == Mode::Campaign && !hidden && cell.land > 127) {
+            focus(cell.port, count > 1);
+            sound();
+        } else if (count > 1) {
+            cam.lon = ll.x;
+            cam.lat = ll.y;
+            cam.pan = {};
+            cam.zoom(-.88f);
+        } else if (!hidden)
+            message(location());
+    }
+}
+void App::event(const SDL_Event& e) {
+    switch (e.type) {
+    case SDL_EVENT_QUIT:
+    case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
+        quit = true;
+        break;
+    case SDL_EVENT_KEY_DOWN:
+        if (!e.key.repeat)
+            key(e.key.key);
+        break;
+    case SDL_EVENT_WINDOW_MOUSE_LEAVE:
+        mouse = {-100, -100};
+        break;
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+        mouse = vec2(e.button.x, e.button.y) / scale;
+        if (e.button.button == SDL_BUTTON_LEFT)
+            click(e.button.clicks);
+        break;
+    case SDL_EVENT_MOUSE_MOTION: {
+        mouse = vec2(e.motion.x, e.motion.y) / scale;
+        if (panel != Panel::None || mode == Mode::Title)
+            break;
+        vec2 d = vec2(e.motion.xrel, e.motion.yrel) / scale;
+        bool right = e.motion.state & SDL_BUTTON_RMASK;
+        if ((e.motion.state & SDL_BUTTON_MMASK) || (right && (SDL_GetModState() & SDL_KMOD_SHIFT)))
+            cam.pan += d / height;
+        else if (right)
+            cam.rotate({-d.x, d.y});
+        break;
+    }
+    case SDL_EVENT_MOUSE_WHEEL:
+        if (mode != Mode::Title && panel == Panel::None) {
+            wheelAnchor = mouse;
+            if (std::ranges::any_of(spots, [&](auto& spot) { return spot.box.has(mouse); }))
+                wheelAnchor.reset();
+            cam.zoom(-e.wheel.y * .115f * (e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -1.f : 1.f));
+        }
+        break;
+    default:
+        break;
+    }
+}
+bool App::active() const {
+    if (diagnostics || gpu.streaming() || noticeLeft > 0)
+        return true;
+    if (mode == Mode::Title || panel != Panel::None)
+        return false;
+    auto keys = SDL_GetKeyboardState(nullptr);
+    for (auto k : {SDL_SCANCODE_W, SDL_SCANCODE_A, SDL_SCANCODE_S, SDL_SCANCODE_D, SDL_SCANCODE_Q,
+                   SDL_SCANCODE_E, SDL_SCANCODE_Z, SDL_SCANCODE_X})
+        if (keys[k])
+            return true;
+    return cam.altitude != cam.target;
+}
+void App::move(float dt) {
+    if (mode == Mode::Title || panel != Panel::None)
+        return;
+    auto keys = SDL_GetKeyboardState(nullptr);
+    float speed = (SDL_GetModState() & SDL_KMOD_SHIFT) ? 3 : 1;
+    vec2 d = vec2(keys[SDL_SCANCODE_D] - keys[SDL_SCANCODE_A], keys[SDL_SCANCODE_W] - keys[SDL_SCANCODE_S]) *
+             (dt * speed * .48f);
+    if (SDL_GetModState() & SDL_KMOD_CTRL)
+        cam.pan -= vec2(d.x, -d.y);
+    else
+        cam.rotate(d * height);
+    cam.roll += dt * speed * (keys[SDL_SCANCODE_Q] - keys[SDL_SCANCODE_E]);
+    cam.pan = glm::clamp(cam.pan, vec2(-.43f), vec2(.43f));
+    cam.zoom((keys[SDL_SCANCODE_X] - keys[SDL_SCANCODE_Z]) * dt * speed * .84f);
+    // Preserve the geographic point under the wheel while a zoom settles.
+    if (wheelAnchor && cam.altitude != cam.target) {
+        auto anchor = cam.pick(*wheelAnchor);
+        auto middle = cam.center - cam.pan * height;
+        cam.update(dt);
+        if (anchor)
+            for (int i = 0; i < 3; i++) {
+                cam.frame(middle, height);
+                auto now = cam.pick(*wheelAnchor);
+                if (!now)
+                    break;
+                vec2 error = coords(*anchor) - coords(*now);
+                cam.lat = std::clamp(cam.lat + error.y, -89.99f, 89.99f);
+                cam.lon = std::remainder(cam.lon + error.x, 360.f);
+            }
+        if (cam.altitude == cam.target)
+            wheelAnchor.reset();
+    } else
+        cam.update(dt);
+}
+string App::location() const {
+    if (!Box{0, 0, width, height}.has(mouse))
+        return "";
+    auto p = cam.pick(mouse);
+    if (!p)
+        return "";
+    auto ll = coords(*p);
+    auto cell = map.at(ll);
+    auto hex = Hex::at(ll);
+    string name = grid == 2         ? format("{} #{}", map.isLand(hex) ? "Land" : "Sea", hex.id())
+                  : cell.land > 127 ? game.ports[cell.port].name + " region"
+                                    : string(seas[cell.sea].name);
+    return format("{}   /   {:.2f}{}  {:.2f}{}", name, std::abs(ll.y), ll.y >= 0 ? 'N' : 'S', std::abs(ll.x),
+                  ll.x >= 0 ? 'E' : 'W');
+}
+void App::frame(float dt, const string& shot) {
+    int w, h;
+    SDL_GetWindowSize(window, &w, &h);
+    if (w < 1 || h < 1)
+        return;
+    scale = std::min(w / 1210.f, h / 754.f);
+    width = w / scale;
+    height = h / scale;
+    clock += dt;
+    noticeLeft -= dt;
+    move(dt);
+    vec2 middle(width * .5f, height * .5f);
+    if (mode == Mode::Title) {
+        middle.x = width * .682f;
+        auto& homePort = game.ports[game.nations[choice].home];
+        cam.lon = choice == 0 ? 20 : homePort.lon + 6;
+        cam.lat = choice == 0 ? 19 : homePort.lat * .6f;
+        cam.altitude = cam.target =
+            std::sqrt(1 + std::pow(1.32f * height / std::min(height * .411f, width * .293f), 2.f)) - 1;
+    } else if (mode == Mode::Campaign && !hidden)
+        middle += vec2(57, 2);
+    cam.frame(middle, height);
+    Scene scene{};
+    scene.screen = {width, height, 0, 0};
+    scene.lens = {cam.center, cam.focal, cam.altitude};
+    scene.display = {layer, grid, relief, clock};
+    scene.east = {cam.east, 0};
+    scene.north = {cam.north, 0};
+    scene.outward = {cam.out, 0};
+    scene.east.w = scene.north.w = -1;
+    if (grid == 2 && Box{0, 0, width, height}.has(mouse)) {
+        if (auto p = cam.pick(mouse)) {
+            auto hex = Hex::at(coords(*p));
+            scene.east.w = hex.x;
+            scene.north.w = hex.y;
+        }
+    }
+    for (size_t i = 0; i < game.ports.size(); ++i) {
+        auto f = game.ports[i].owner;
+        auto c = flag(f);
+        scene.site[i] = {map.ports[i], 0};
+        scene.region[i] = {vec3(c >> 24, (c >> 16) & 255, (c >> 8) & 255) / 255.f, f < 0 ? 0.f : .51f};
+        if (mode == Mode::Campaign && i == size_t(selected) && !hidden)
+            scene.region[i].w = .64f;
+    }
+    ui.vertices.clear();
+    spots.clear();
+    markers.clear();
+    hint.clear();
+    if (!hidden) {
+        if (mode != Mode::Atlas)
+            ports();
+        if (mode == Mode::Title)
+            title();
+        else {
+            if (mode == Mode::Campaign)
+                campaign();
+            toolbar();
+        }
+    }
+    if (panel != Panel::None)
+        overlay();
+    if (noticeLeft > 0 && panel == Panel::None && !hidden) {
+        float len = ui.width(Body, notice) + 32;
+        float y = mode == Mode::Campaign ? 95 : height - 100;
+        ui.rect({(width - len) * .5f, y - 18, len, 37}, alpha(ink, 238));
+        ui.text(Body, {width / 2, y}, notice, sea, .5);
+    }
+    if (!hint.empty()) {
+        float len = ui.width(Body, hint) + 26;
+        vec2 pt(std::clamp(mouse.x + 12, 5.f, width - len - 5),
+                mouse.y > height - 64 ? mouse.y - 50 : mouse.y + 22);
+        ui.rect({pt.x, pt.y, len, 34}, ink);
+        ui.stroke({pt.x, pt.y, len, 34}, lineColor);
+        ui.text(Body, pt + vec2(13, 17), hint);
+    }
+    if (diagnostics)
+        ui.text(Mono, {width / 2, height - 95},
+                format("{:.0f} FPS   {:.2f} ms   Vulkan   {}", fps, 1000.f / std::max(1.f, fps), gpu.name),
+                paper, .5f);
+    bool hover = false;
+    for (auto it = spots.rbegin(); it != spots.rend(); ++it)
+        if (it->box.has(mouse)) {
+            hover = bool(it->fire);
+            break;
+        }
+    if (pointer && normalCursor && !quiet)
+        SDL_SetCursor(hover ? pointer : normalCursor);
+    gpu.draw(scene, cam, ui, shot);
+}
+} // namespace globe
