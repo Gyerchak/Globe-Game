@@ -83,6 +83,53 @@ void main() {
     float t=area/(1.+alt+sqrt(disc));
     vec3 n=normalize(outward.xyz*(1.+alt-t)+(east.xyz*q.x+north.xyz*q.y)*t);
     vec2 uv=vec2(atan(n.x,n.z)/(2.*pi)+.5,.5-asin(clamp(n.y,-1.,1.))/pi);
+    if(display.x==3.){
+        // The odd-row hex centers match the simulation's six-neighbor graph.
+        vec2 dims=vec2(textureSize(zones,0)), st=uv*dims;
+        vec2 closest=vec2(0.);
+        float best=10.;
+        for(int k=-1;k<=1;++k){
+            float row=clamp(floor(st.y)+float(k),0.,dims.y-1.);
+            float shift=mod(row,2.)*.5;
+            vec2 center=vec2(floor(st.x-shift)+.5+shift,row+.5);
+            vec2 d=(st-center)*vec2(1.,.8660254);
+            float score=dot(d,d);
+            if(score<best){best=score;closest=center;}
+        }
+        vec2 local=abs((st-closest)*vec2(1.,.8660254));
+        float border=.5-max(local.x,dot(local,vec2(.5,.8660254)));
+        vec2 footprint=fwidth(st);
+        float px=max(.002,.65*length(footprint));
+        float line=1.-smoothstep(.0,px,border);
+        vec2 cellUV=vec2(floor(closest.x-.5*mod(floor(closest.y),2.))+.5,closest.y)/dims;
+        vec4 cell=textureLod(zones,cellUV,0.);
+        float closeup=1.-smoothstep(.52,1.8,alt);
+        vec3 col=mix(textureLod(zones,uv,0).rgb,cell.rgb,closeup);
+        float grain=noise(uv*vec2(2671.,1340.))*.65+noise(uv*vec2(5132.,2566.))*.35;
+        col+=(grain-.5)*.05;
+        if(display.w>=8.){
+            // Preserve Earth detail under the simulated data. The coast switches
+            // to the playable hex footprint on approach.
+            float lod=clamp(log2(px*16.),0.,6.);
+            vec4 earth=textureLod(terrain,uv,lod);
+            vec2 du=exp2(lod)/vec2(8192.,4096.);
+            float grad=textureLod(terrain,uv+du,lod).r-textureLod(terrain,uv-du,lod).r;
+            vec3 sea=mix(vec3(.026,.13,.224),vec3(.09,.45,.53),exp(-earth.g*5.));
+            if(display.w<=9.)col=mix(sea,col,mix(earth.b,cell.a,closeup));
+            col*=1.+clamp(grad*display.z,-.37,.37);
+        }
+        if(display.y>0.||display.w==1.||display.w==9.){
+            float intensity=display.y>0.?.48:.23;
+            col=mix(col,vec3(.05,.13,.17),line*intensity*(1.-smoothstep(.06,.22,px)));
+        }
+        float view=clamp(sqrt(disc/(1.+dot(q,q))),0.,1.);
+        col*=clamp(.72+.33*dot(n,normalize(outward.xyz+.75*north.xyz-.66*east.xyz)),.53,1.);
+        col=mix(col,vec3(.14,.46,.73),pow(1.-view,3.)*.63);
+        col+=vec3(.36,.67,.91)*pow(1.-view,12.)*.68;
+        if(edge>-.7)col=mix(col,sky(pos,max(edge,0.)),smoothstep(-.7,.7,edge));
+        result=vec4(col,1.);
+        return;
+    }
     vec2 dx=dFdx(uv),dy=dFdy(uv);
     dx.x-=round(dx.x);dy.x-=round(dy.x);
     vec2 res=vec2(8192.,4096.);

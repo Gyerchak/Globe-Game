@@ -1,4 +1,5 @@
 #include "app.hpp"
+#include "world_map.hpp"
 #include <algorithm>
 #include <fstream>
 #include <format>
@@ -30,6 +31,8 @@ App::App(SDL_Window* w, bool debug, bool test, net::Path root)
     normalCursor = SDL_GetDefaultCursor();
 }
 App::~App() {
+    if (sim && sim->changed && !quiet)
+        saveWorld();
     if (!quiet)
         settings(true);
     if (audio)
@@ -88,9 +91,18 @@ void App::focus(int id, bool move) {
 }
 void App::world() {
     cam = Camera{};
+    if (sim) {
+        int id = sim->planet.countries[0].capital;
+        cam.lon = (id % Planet::w + .5f) * 360 / Planet::w - 180;
+        cam.lat = 90 - (id / Planet::w + .5f) * 180 / Planet::h;
+        cam.altitude = cam.target = 2.57f;
+    }
     wheelAnchor.reset();
 }
 void App::home() {
+    if (sim && sim->changed && !quiet)
+        saveWorld();
+    sim.reset();
     leaveRoom();
     mode = Mode::Title;
     panel = Panel::None;
@@ -206,6 +218,45 @@ void App::key(SDL_Keycode k) {
         diagnostics = !diagnostics;
         return;
     }
+    if (panel == Panel::Create || panel == Panel::WorldMenu) {
+        if (k == SDLK_ESCAPE)
+            panel = Panel::None;
+        else if (k == SDLK_RETURN && panel == Panel::Create)
+            createWorld();
+        return;
+    }
+    if (sim) {
+        if (k == SDLK_ESCAPE || k == SDLK_H) {
+            if (hidden)
+                hidden = false;
+            else
+                panel = Panel::WorldMenu;
+            return;
+        }
+        if (k == SDLK_F2)
+            hidden = !hidden;
+        if (k == SDLK_HOME)
+            place(sim->planet.countries[0].capital);
+        if (k == SDLK_SPACE)
+            changeSpeed(0);
+        if (k == SDLK_EQUALS || k == SDLK_KP_PLUS)
+            changeSpeed(1);
+        if (k == SDLK_MINUS || k == SDLK_KP_MINUS)
+            changeSpeed(-1);
+        if (k == SDLK_R)
+            world();
+        if (k == SDLK_L)
+            grid = !grid;
+        if (k == SDLK_G) {
+            sim->layer = (sim->layer + 1) % 5;
+            sim->dirty = true;
+        }
+        if (k == SDLK_F5)
+            saveWorld();
+        if (k >= SDLK_1 && k <= SDLK_7)
+            action(Planet::Action(k - SDLK_1));
+        return;
+    }
     if (panel == Panel::Online) {
         if (k == SDLK_ESCAPE)
             home();
@@ -242,6 +293,10 @@ void App::key(SDL_Keycode k) {
     if (panel != Panel::None)
         return;
     if (mode == Mode::Title) {
+        if (k == SDLK_B) {
+            showSetup();
+            return;
+        }
         if (k == SDLK_M) {
             multiplayer();
             return;
@@ -307,6 +362,10 @@ void App::click(int count) {
     }
     if (auto p = cam.pick(mouse)) {
         auto ll = coords(*p);
+        if (sim) {
+            selectCell(ll, count > 1);
+            return;
+        }
         auto cell = map.at(ll);
         if (mode == Mode::Campaign && !hidden && cell.land > 127) {
             focus(cell.port, count > 1);
@@ -417,7 +476,7 @@ void App::event(const SDL_Event& e) {
     }
 }
 int App::idleTimeout() const {
-    if (diagnostics || gpu.streaming())
+    if (diagnostics || (!sim && gpu.streaming()) || (sim && panel == Panel::None && sim->planet.speed != 15))
         return 0;
     if (mode != Mode::Title && panel == Panel::None) {
         if (cam.altitude != cam.target)
@@ -505,13 +564,24 @@ void App::frame(float dt, const string& shot) {
         cam.lat = choice == 0 ? 19 : homePort.lat * .6f;
         cam.altitude = cam.target =
             std::sqrt(1 + std::pow(1.32f * height / std::min(height * .411f, width * .293f), 2.f)) - 1;
-    } else if (mode == Mode::Campaign && !hidden)
+    } else if (sim && !hidden)
+        middle += vec2(65, 0);
+    else if (mode == Mode::Campaign && !hidden)
         middle += vec2(57, 2);
     cam.frame(middle, height);
+    if (sim) {
+        if (panel == Panel::None)
+            sim->update(dt);
+        if (sim->dirty) {
+            paintWorld(sim->planet, sim->layer, sim->pixels, sim->selected);
+            gpu.putMap(sim->pixels);
+            sim->dirty = false;
+        }
+    }
     Scene scene{};
     scene.screen = {width, height, 0, 0};
     scene.lens = {cam.center, cam.focal, cam.altitude};
-    scene.display = {layer, grid, relief, 0};
+    scene.display = {sim ? 3 : layer, grid, relief, sim ? sim->layer + (sim->earth ? 8 : 0) : 0};
     scene.east = {cam.east, 0};
     scene.north = {cam.north, 0};
     scene.outward = {cam.out, 0};
@@ -536,7 +606,9 @@ void App::frame(float dt, const string& shot) {
     spots.clear();
     markers.clear();
     hint.clear();
-    if (!hidden) {
+    if (!hidden && sim)
+        inspectWorld();
+    else if (!hidden) {
         if (mode != Mode::Atlas)
             ports();
         if (mode == Mode::Title)
@@ -547,13 +619,15 @@ void App::frame(float dt, const string& shot) {
             toolbar();
         }
     }
-    if (panel == Panel::Online)
+    if (panel == Panel::Create || panel == Panel::WorldMenu)
+        worldDialog();
+    else if (panel == Panel::Online)
         onlinePanel();
     else if (panel != Panel::None)
         overlay();
     if (noticeUntil != 0 && panel == Panel::None && !hidden) {
         float len = ui.width(Body, notice) + 32;
-        float y = mode == Mode::Campaign ? 95 : height - 100;
+        float y = mode == Mode::Campaign || sim ? 95 : height - 100;
         ui.rect({(width - len) * .5f, y - 18, len, 37}, alpha(ink, 238));
         ui.text(Body, {width / 2, y}, notice, sea, .5);
     }

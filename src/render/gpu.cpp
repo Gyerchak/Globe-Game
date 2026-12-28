@@ -1,4 +1,5 @@
 #include "gpu.hpp"
+#include "../planet.hpp"
 #include <png.h>
 #include <iostream>
 #include <fstream>
@@ -74,8 +75,8 @@ void Gpu::upload(SDL_GPUTexture* tex, void const* bytes, Uint32 w, Uint32 h, Uin
 }
 SDL_GPUGraphicsPipeline* Gpu::pipeline(bool ui) {
     auto shader = [&](bool frag) {
-        auto path = std::string(".shaders/") + (ui ? "ui" : "planet") +
-                    (frag ? ".frag" : ".vert") + extension;
+        auto path =
+            std::string(".shaders/") + (ui ? "ui" : "planet") + (frag ? ".frag" : ".vert") + extension;
         std::ifstream in(path, std::ios::binary | std::ios::ate);
         if (!in || in.tellg() <= 0)
             throw std::runtime_error("Missing or empty shader " + path);
@@ -291,6 +292,15 @@ bool Gpu::updateDetail(Scene& scene, const Camera& cam) {
     }
     return uploadPatch;
 }
+void Gpu::putMap(const std::vector<uint8_t>& pixels) {
+    if (pixels.size() != Planet::size * 4)
+        throw std::runtime_error("Invalid map size");
+    if (!simulation)
+        simulation = texture(SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, Planet::w, Planet::h);
+    upload(simulation, pixels.data(), Planet::w, Planet::h, 4);
+    previous.screen.x = -1;
+    reusable = false;
+}
 void Gpu::sync(bool enable) {
     auto mode = SDL_GPU_PRESENTMODE_VSYNC;
     if (!enable)
@@ -312,7 +322,7 @@ void Gpu::draw(Scene scene, const Camera& cam, const Ink& ui, const std::string&
         return;
     }
     ++submitted;
-    bool uploadPatch = updateDetail(scene, cam);
+    bool uploadPatch = scene.display.x != 3 && updateDetail(scene, cam);
     scene.screen.z = w;
     scene.screen.w = h;
     auto size = Uint32(ui.vertices.size() * sizeof(Vertex));
@@ -352,7 +362,10 @@ void Gpu::draw(Scene scene, const Camera& cam, const Ink& ui, const std::string&
     auto planet = [&](SDL_GPURenderPass* pass) {
         SDL_BindGPUGraphicsPipeline(pass, globe);
         SDL_GPUTextureSamplerBinding maps[] = {
-            {earth, linear}, {provinces, point}, {detail, linear}, {hexes, point}};
+            {earth, linear},
+            {scene.display.x == 3 ? simulation : provinces, scene.display.x == 3 ? linear : point},
+            {detail, linear},
+            {hexes, point}};
         SDL_BindGPUFragmentSamplers(pass, 0, maps, 4);
         SDL_PushGPUFragmentUniformData(cmd, 0, &scene, sizeof(scene));
         SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
@@ -447,6 +460,8 @@ Gpu::~Gpu() {
     }
     if (background)
         SDL_ReleaseGPUTexture(dev, background);
+    if (simulation)
+        SDL_ReleaseGPUTexture(dev, simulation);
     for (auto tex : {earth, provinces, glyphs, detail, hexes})
         SDL_ReleaseGPUTexture(dev, tex);
     for (auto pipe : {globe, overlay})

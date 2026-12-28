@@ -1,11 +1,12 @@
 #pragma once
 #include "render/gpu.hpp"
+#include "sandbox.hpp"
 #include "net/online.hpp"
 #include <functional>
 #include <string>
 namespace globe {
-enum class Mode { Title, Campaign, Atlas };
-enum class Panel { None, Menu, Help, Ledger, Result, Online };
+enum class Mode { Title, Campaign, Atlas, Sandbox };
+enum class Panel { None, Menu, Help, Ledger, Result, Online, Create, WorldMenu };
 struct Hotspot {
     Box box;
     std::function<void()> fire;
@@ -52,6 +53,18 @@ class App {
     net::Path lastRoom;
     int onlineRevision = -1;
     bool lastInvite = false, savedLink = false;
+    std::unique_ptr<Sandbox> sim;
+    int newSeed = 417, seaLevel = 126, age = 50, core = 50, radius = 50;
+    bool useEarth = true, canRestore = false;
+    void createWorld(bool resume = false);
+    void showSetup();
+    void inspectWorld();
+    void worldDialog();
+    void saveWorld();
+    void place(int id);
+    void selectCell(vec2 lonlat, bool center);
+    void action(Planet::Action);
+    void changeSpeed(int delta);
     void onlinePanel();
     void hostRoom(bool resume);
     void joinRoom(std::string url);

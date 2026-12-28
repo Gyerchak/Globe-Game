@@ -52,7 +52,11 @@ validate: $(SHADERS)
 test-server: GlobeServer .obj/online-tests
 	.obj/online-tests .obj
 	sh tests/dedicated.sh
-test: validate .obj/sim-tests .obj/map-tests test-server
+.obj/planet-tests: tests/planet.cpp src/planet.cpp src/world_map.cpp src/sandbox.cpp src/planet.hpp src/sandbox.hpp src/world_map.hpp src/render/geography.hpp | .data/earth.map
+	@mkdir -p $(@D)
+	$(CXX) -Isrc -std=c++23 -O2 -Wall -Wextra $(filter %.cpp,$^) -o $@
+test: validate .obj/sim-tests .obj/map-tests .obj/planet-tests test-server
+	.obj/planet-tests
 	.obj/map-tests
 	.obj/sim-tests .obj
 -include $(OBJECTS:.o=.d) $(SERVER_OBJS:.o=.d)

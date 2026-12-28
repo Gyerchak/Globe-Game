@@ -59,7 +59,7 @@ void App::title() {
     }
     ui.text(Heading, {x + w / 2, b.y + 32}, nation.name, tint, .5f);
     ui.text(Body, {x + w / 2, b.y + 68}, nation.perk, dim, .5f);
-    float yy = y + 418;
+    float yy = y + 409;
     if (canResume) {
         button({x, yy, w, 50}, "Continue campaign", [this] { load(false); }, "Resume your last voyage", true);
         yy += 60;
@@ -76,6 +76,9 @@ void App::title() {
     button({x, yy, 173, 42}, "Multiplayer", [this] { multiplayer(); }, "Host or join a private server   [M]");
 #endif
     button({x + 184, yy, 173, 42}, "Explore Earth", [this] { atlas(); });
+    button(
+        {x, yy + 51, w, 39}, "World sandbox", [this] { showSetup(); },
+        "Create a planet or simulate Earth   [B]");
     for (int i = 0; i < 3; i++) {
         Box link{x + float(133 * i), height - 56, 115, 36};
         ui.text(Small, {link.x, link.y + 18},
@@ -537,7 +540,7 @@ void App::overlay() {
                 relief = relief < .5f ? 1.5f : relief < 2.f ? 2.9f : relief < 3 ? 4.5f : 0.f;
             },
             "Change hill shading");
-        ui.text(Mono, {left, y + 431}, "Vulkan   /   " + gpu.name, dim, 0, 0, w - 64);
+        ui.text(Mono, {left, y + 431}, "Graphics   /   " + gpu.name, dim, 0, 0, w - 64);
         ui.text(Mono, {left, y + 455},
                 client ? client->endpoint() + "   /   " + client->status
                        : "F3   Performance     F2   Hide interface",

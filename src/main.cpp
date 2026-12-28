@@ -13,7 +13,20 @@
 namespace globe {
 using Clock = std::chrono::steady_clock;
 void App::sample(string_view view) {
-    if (view == "lobby" || view == "online")
+    if (view == "create")
+        showSetup();
+    else if (view == "earth" || view == "planet" || view == "weather" || view == "district") {
+        useEarth = view == "earth";
+        createWorld();
+        if (!sim)
+            throw std::runtime_error("Unable to initialize simulated world");
+        if (view == "planet")
+            sim->layer = 0;
+        if (view == "weather")
+            sim->layer = 2;
+        if (view != "district")
+            world();
+    } else if (view == "lobby" || view == "online")
         demoRoom(view == "online");
     else if (view == "multiplayer")
         multiplayer();
@@ -188,6 +201,26 @@ void App::smoke() {
     require(!client->mayAct() && game.ports[13].market == 1, "hosted game turn");
     home();
 #endif
+    showSetup();
+    useEarth = false;
+    createWorld();
+    require(sim && sim->planet.speed == 15, "paused sandbox");
+    frame(.016f);
+    action(Planet::Action::School);
+    require(sim->planet.cells[sim->selected].school, "build school");
+    changeSpeed(0);
+    frame(.05f);
+    require(sim->planet.ticks > 0, "simulation clock");
+    for (int id = 0; id < 5; id++) {
+        key(SDLK_G);
+        frame(.016f);
+    }
+    home();
+    useEarth = true;
+    createWorld();
+    require(sim && sim->planet.cells[Planet::index(285, 53)].land(), "Earth simulation");
+    frame(.016f);
+    home();
     gpu.wait();
     std::cout << "Interactive checks passed\n";
 }
