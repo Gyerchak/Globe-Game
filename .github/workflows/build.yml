@@ -1,0 +1,152 @@
+name: Globe release builds
+on:
+  push:
+    branches: [main, rebuild-vulkan]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+jobs:
+  data:
+    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[build]') || startsWith(github.event.head_commit.message, 'Release v')
+    runs-on: ubuntu-24.04
+    container: ubuntu:24.04
+    outputs:
+      version: ${{ steps.version.outputs.value }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: version
+        shell: bash
+        run: |
+          version=$(cat VERSION)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if [[ $GITHUB_REF_TYPE == tag ]]; then test "v$version" = "$GITHUB_REF_NAME"; fi
+          echo "value=$version" >> "$GITHUB_OUTPUT"
+      - name: Bake Earth, check shaders and exercise dedicated multiplayer
+        shell: bash
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update -qq
+          apt-get install -y --no-install-recommends make g++ pkg-config libglm-dev libpng-dev glslc spirv-tools libzmq3-dev libsodium-dev
+          make -j3 .data/earth.map test
+          printf '%s' "$GITHUB_SHA" > .data/installed
+          tar -czf data.tar.gz .data/installed .data/earth.map .shaders/*.spv assets/fonts NOTICE.md LICENSE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: globe-data
+          path: data.tar.gz
+          retention-days: 7
+          compression-level: 0
+
+  apple:
+    needs: data
+    uses: ./.github/workflows/apple.yml
+    with:
+      version: ${{ needs.data.outputs.version }}
+  windows-android:
+    needs: data
+    uses: ./.github/workflows/windows-android.yml
+    with:
+      version: ${{ needs.data.outputs.version }}
+    secrets:
+      ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+      ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
+
+  linux:
+    needs: data
+    runs-on: ubuntu-24.04
+    container: ubuntu:24.04
+    env:
+      VERSION: ${{ needs.data.outputs.version }}
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: globe-data
+      - name: Build Linux x86-64 client, server and packages
+        shell: bash
+        run: |
+          apt-get update -qq
+          apt-get install -y --no-install-recommends build-essential git curl ca-certificates pkg-config cmake ninja-build \
+            libglm-dev libpng-dev libfreetype-dev libzmq3-dev libsodium-dev glslc spirv-tools \
+            libasound2-dev libpulse-dev libx11-dev libxext-dev libxrandr-dev libxrender-dev libxcursor-dev libxfixes-dev \
+            libxi-dev libxss-dev libxtst-dev libxkbcommon-dev libdrm-dev libgbm-dev libgl-dev libgles-dev libegl-dev \
+            libdbus-1-dev libibus-1.0-dev libudev-dev libwayland-dev wayland-protocols libdecor-0-dev liburing-dev \
+            patchelf rpm libarchive-tools zstd imagemagick desktop-file-utils file xz-utils
+          git clone --depth 1 --branch release-3.4.0 https://github.com/libsdl-org/SDL.git /tmp/globe-sdl
+          cmake -S /tmp/globe-sdl -B /tmp/globe-sdl-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF -DSDL_TEST_LIBRARY=OFF
+          cmake --build /tmp/globe-sdl-build -j4
+          cmake --install /tmp/globe-sdl-build
+          ldconfig
+          tar xzf data.tar.gz
+          make -j3 all
+          export APPIMAGETOOL="$RUNNER_TEMP/appimagetool"
+          curl -fsSL --retry 3 https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage -o "$APPIMAGETOOL"
+          chmod +x "$APPIMAGETOOL"
+          bash install/linux/package.sh "$VERSION" out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: globe-linux
+          path: out/
+          compression-level: 0
+          if-no-files-found: error
+  container:
+    needs: [data, linux]
+    runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ needs.data.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: globe-linux
+          path: out
+      - run: bash install/container/package.sh "$VERSION" out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: globe-container
+          path: |
+            out/*container*.tar.gz
+            out/globe-container.sh
+          if-no-files-found: error
+          compression-level: 0
+  publish:
+    needs: [data, apple, windows-android, linux, container]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+    env:
+      VERSION: ${{ needs.data.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: 'globe-{windows,macos,linux,android,ios,container}'
+          merge-multiple: true
+          path: release
+      - name: Verify the ten packages and two launch helpers
+        run: |
+          bash install/linux/helper.sh "$VERSION" release
+          bash install/verify.sh "$VERSION" release
+      - name: Publish after all uploads finish
+        if: github.ref_type == 'tag' || startsWith(github.event.head_commit.message, 'Release v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --draft --title "Globe $VERSION" --notes-file install/release.md release/*
+          gh release edit "v$VERSION" --draft=false --latest

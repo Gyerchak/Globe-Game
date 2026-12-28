@@ -11,12 +11,19 @@
 #include <sstream>
 #include <stdexcept>
 #include <system_error>
+#ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <iphlpapi.h>
+#include <sddl.h>
+#else
 #include <fcntl.h>
 #include <unistd.h>
 #include <ifaddrs.h>
 #include <arpa/inet.h>
 #include <net/if.h>
 #include <sys/file.h>
+#endif
 
 namespace globe::net {
 using std::string;
@@ -72,13 +79,35 @@ Invite parse(string_view url) {
 void storePrivate(const Path& path, string_view data) {
     if (path.has_parent_path())
         std::filesystem::create_directories(path.parent_path());
-    auto tmp = path.string() + "." + randomId() + ".tmp";
+    Path tmp = path;
+    tmp += "." + randomId() + ".tmp";
+#ifdef _WIN32
+    // A protected DACL grants access to the owner even in a shared room directory.
+    PSECURITY_DESCRIPTOR descriptor = nullptr;
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            L"D:P(A;;FA;;;OW)", SDDL_REVISION_1, &descriptor, nullptr))
+        throw std::system_error(GetLastError(), std::system_category(), "Private room permissions");
+    SECURITY_ATTRIBUTES security{sizeof(SECURITY_ATTRIBUTES), descriptor, FALSE};
+    HANDLE file = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, &security, CREATE_NEW, FILE_ATTRIBUTE_NORMAL,
+                              nullptr);
+    auto error = GetLastError();
+    LocalFree(descriptor);
+    if (file == INVALID_HANDLE_VALUE)
+        throw std::system_error(error, std::system_category(), "Cannot create private room data");
+    DWORD written = 0;
+    bool ok = WriteFile(file, data.data(), DWORD(data.size()), &written, nullptr) && written == data.size();
+    if (!CloseHandle(file) || !ok) {
+        DeleteFileW(tmp.c_str());
+        throw std::runtime_error("Cannot save room data");
+    }
+#else
     int fd = open(tmp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
     if (fd < 0)
         throw std::runtime_error("Cannot create private room data");
     bool ok = write(fd, data.data(), data.size()) == ssize_t(data.size());
     if (close(fd) != 0 || !ok)
         throw std::runtime_error("Cannot save room data");
+#endif
     std::filesystem::rename(tmp, path);
 }
 string readFile(const Path& path) {
@@ -156,6 +185,20 @@ struct Socket {
     }
 };
 struct Lock {
+#ifdef _WIN32
+    HANDLE file = INVALID_HANDLE_VALUE;
+    void acquire(const Path& dir) {
+        std::filesystem::create_directories(dir);
+        file = CreateFileW((dir / "server.lock").c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
+                           OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file == INVALID_HANDLE_VALUE)
+            throw std::system_error(GetLastError(), std::system_category(), "Room directory unavailable or already in use");
+    }
+    ~Lock() {
+        if (file != INVALID_HANDLE_VALUE)
+            CloseHandle(file);
+    }
+#else
     int fd = -1;
     void acquire(const Path& dir) {
         std::filesystem::create_directories(dir);
@@ -167,10 +210,37 @@ struct Lock {
         if (fd >= 0)
             close(fd);
     }
+#endif
 };
 } // namespace
 std::vector<string> addresses() {
     std::vector<string> out;
+#ifdef _WIN32
+    ULONG size = 15 * 1024;
+    std::vector<unsigned char> buffer(size);
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        buffer.resize(size);
+        auto* list = reinterpret_cast<IP_ADAPTER_ADDRESSES*>(buffer.data());
+        auto result = GetAdaptersAddresses(AF_INET, GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST |
+                                                       GAA_FLAG_SKIP_DNS_SERVER, nullptr, list, &size);
+        if (result == ERROR_BUFFER_OVERFLOW)
+            continue;
+        if (result != NO_ERROR)
+            break;
+        for (auto* it = list; it; it = it->Next) {
+            if (it->OperStatus != IfOperStatusUp || it->IfType == IF_TYPE_SOFTWARE_LOOPBACK)
+                continue;
+            for (auto* ip = it->FirstUnicastAddress; ip; ip = ip->Next) {
+                auto* addr = reinterpret_cast<sockaddr_in*>(ip->Address.lpSockaddr);
+                char host[INET_ADDRSTRLEN];
+                if (addr && addr->sin_family == AF_INET &&
+                    InetNtopA(AF_INET, &addr->sin_addr, host, sizeof host))
+                    out.emplace_back(host);
+            }
+        }
+        break;
+    }
+#else
     ifaddrs* list = nullptr;
     if (getifaddrs(&list) == 0) {
         for (auto* it = list; it; it = it->ifa_next) {
@@ -184,6 +254,7 @@ std::vector<string> addresses() {
         }
         freeifaddrs(list);
     }
+#endif
     out.emplace_back("127.0.0.1");
     return out;
 }
@@ -396,7 +467,7 @@ struct Host::Impl {
     void poll(int timeoutMs) {
         if (timeoutMs > 0) {
             zmq_pollitem_t item{sock.s, 0, ZMQ_POLLIN, 0};
-            if (zmq_poll(&item, 1, timeoutMs) < 0 && errno != EINTR)
+            if (zmq_poll(&item, 1, timeoutMs) < 0 && zmq_errno() != EINTR)
                 check(-1);
         }
         string route, data;

@@ -70,7 +70,11 @@ void App::title() {
         hint = canResume ? "Start fresh and replace the autosave"
                          : "Take command of " + game.ports[nation.home].name;
     yy += 62;
+#ifdef GLOBE_OFFLINE
+    button({x, yy, 173, 42}, "Touch controls", [this] { panel = Panel::Help; });
+#else
     button({x, yy, 173, 42}, "Multiplayer", [this] { multiplayer(); }, "Host or join a private server   [M]");
+#endif
     button({x + 184, yy, 173, 42}, "Explore Earth", [this] { atlas(); });
     for (int i = 0; i < 3; i++) {
         Box link{x + float(133 * i), height - 56, 115, 36};
@@ -569,6 +573,13 @@ void App::overlay() {
         section(333, "PRESTIGE",
                 {"Port +6     New good +3     Market +3     Fort or ship +1     Navigation +5     Trade pact "
                  "+8"});
+#ifdef GLOBE_OFFLINE
+        section(398, "TOUCH CONTROLS",
+                {"Tap a port or its name to select it. Tap Locate to center the view.",
+                 "Drag one finger to rotate the world. Pinch with two fingers to zoom.",
+                 "Use the bottom bar to change layers or reset to World view.",
+                 "Tap Standings to visit a rival. Tap Menu to save or return to the title."});
+#else
         section(
             398, "NAVIGATION",
             {"Right drag or WASD    Orbit        Middle drag or Ctrl + WASD    Pan        Wheel or Z / X    "
@@ -583,6 +594,7 @@ void App::overlay() {
                       "   Guide"
                     : "1 - 4    Order        Space    End year        F5 / F9    Save / restore        H    "
                       "Guide"});
+#endif
         button(
             {x + w - 213, y + h - 69, 181, 43}, "Back to the map", [this] { panel = Panel::None; }, {}, true);
     } else {

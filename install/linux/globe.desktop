@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Globe
+Comment=Explore the world and build a trading empire
+Exec=globe
+Icon=globe
+Terminal=false
+Categories=Game;StrategyGame;

@@ -1,4 +1,6 @@
 #include "app.hpp"
+#include <SDL3/SDL_main.h>
+#include <fstream>
 #include <iostream>
 #include <chrono>
 #include <algorithm>
@@ -181,11 +183,77 @@ void App::smoke() {
         sample(view);
         frame(.016f);
     }
+#ifndef GLOBE_OFFLINE
     demoRoom(true);
     require(!client->mayAct() && game.ports[13].market == 1, "hosted game turn");
     home();
+#endif
     gpu.wait();
-    std::cout << "Input, rendering, solo, hosted multiplayer and navigation checks passed\n";
+    std::cout << "Interactive checks passed\n";
+}
+// App bundles and native packages can be read-only. Source checkouts keep
+// their original portable saves, installed copies use per-user storage.
+std::filesystem::path gamePaths(bool test) {
+    namespace fs = std::filesystem;
+#if !defined(SDL_PLATFORM_ANDROID)
+    auto base = SDL_GetBasePath();
+    if (!base)
+        throw std::runtime_error(SDL_GetError());
+    fs::current_path(fs::path(reinterpret_cast<const char8_t*>(base)));
+    if (test)
+        return {};
+#if !defined(__APPLE__) && !defined(_WIN32)
+    if (!fs::exists(".data/installed"))
+        return {};
+#endif
+#endif
+    std::unique_ptr<char, decltype(&SDL_free)> pref(SDL_GetPrefPath("Gyerchak", "Globe"), SDL_free);
+    if (!pref)
+        throw std::runtime_error(SDL_GetError());
+    auto root = fs::path(reinterpret_cast<const char8_t*>(pref.get()));
+#if defined(SDL_PLATFORM_ANDROID)
+    // APK assets are streams. Materialize files used by std::ifstream and
+    // FreeType once per release, publishing the version marker last.
+    auto data = root / "runtime";
+    std::array<char, 1048576 / 8> chunk;
+    auto extract = [&](const char* name) {
+        std::unique_ptr<SDL_IOStream, decltype(&SDL_CloseIO)> in(SDL_IOFromFile(name, "rb"), SDL_CloseIO);
+        if (!in)
+            throw std::runtime_error(std::string("APK asset ") + name + " unavailable");
+        auto path = data / name;
+        fs::create_directories(path.parent_path());
+        auto tmp = path.string() + ".tmp";
+        std::ofstream out(tmp, std::ios::binary);
+        auto left = SDL_GetIOSize(in.get());
+        if (left <= 0)
+            throw std::runtime_error("Missing APK data");
+        while (left > 0) {
+            auto n = SDL_ReadIO(in.get(), chunk.data(), std::min<size_t>(left, chunk.size()));
+            if (!n || !out.write(chunk.data(), n))
+                throw std::runtime_error("Unable to extract APK data");
+            left -= n;
+        }
+        out.close();
+        if (!out)
+            throw std::runtime_error("Insufficient storage");
+        fs::rename(tmp, path);
+    };
+    char* version = static_cast<char*>(SDL_LoadFile(".data/installed", nullptr));
+    if (!version)
+        throw std::runtime_error("Missing build version");
+    std::string expected(version), current;
+    SDL_free(version);
+    std::getline(std::ifstream(data / ".data/installed"), current);
+    if (current != expected || !fs::exists(data / ".data/earth.map")) {
+        for (auto name :
+             {".data/earth.map", ".shaders/planet.frag.spv", ".shaders/planet.vert.spv",
+              ".shaders/ui.frag.spv", ".shaders/ui.vert.spv", "assets/fonts/Regular.ttf",
+              "assets/fonts/Bold.ttf", "assets/fonts/Serif.ttf", "assets/fonts/Mono.ttf", ".data/installed"})
+            extract(name);
+    }
+    fs::current_path(data);
+#endif
+    return root;
 }
 } // namespace globe
 
@@ -230,8 +298,18 @@ int main(int argc, char** argv) {
         struct Cleanup {
             ~Cleanup() { SDL_Quit(); }
         } cleanup;
-        std::filesystem::current_path(SDL_GetBasePath());
-        auto flags = SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE;
+        auto storage = globe::gamePaths(test);
+        SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
+#ifdef __APPLE__
+        SDL_WindowFlags flags = SDL_WINDOW_METAL;
+#else
+        SDL_WindowFlags flags = SDL_WINDOW_VULKAN;
+#endif
+#if defined(SDL_PLATFORM_IOS) || defined(SDL_PLATFORM_ANDROID)
+        flags |= SDL_WINDOW_FULLSCREEN;
+#else
+        flags |= SDL_WINDOW_RESIZABLE;
+#endif
         if (test)
             flags |= SDL_WINDOW_NOT_FOCUSABLE | SDL_WINDOW_BORDERLESS;
         std::unique_ptr<SDL_Window, decltype(&SDL_DestroyWindow)> window(
@@ -239,7 +317,7 @@ int main(int argc, char** argv) {
         if (!window)
             throw std::runtime_error(SDL_GetError());
         SDL_SetWindowMinimumSize(window.get(), 960, 540);
-        globe::App app(window.get(), debug, test);
+        globe::App app(window.get(), debug, test, storage);
         if (profile)
             app.profile /= "player-" + std::to_string(profile);
         if (!test) {

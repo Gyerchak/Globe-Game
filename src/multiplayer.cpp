@@ -9,11 +9,11 @@ namespace globe {
 using std::format;
 using std::string;
 namespace fs = std::filesystem;
-namespace {
-const fs::path hosted = "saves/hosted";
-const fs::path last = "saves/last-invite.txt";
-} // namespace
 void App::multiplayer() {
+#ifdef GLOBE_OFFLINE
+    message("Hosted play requires the desktop edition");
+    return;
+#endif
     panel = Panel::Online;
     netNotice.clear();
     interfaces = quiet ? std::vector<string>{"127.0.0.1"} : net::addresses();
@@ -22,7 +22,7 @@ void App::multiplayer() {
     if (quiet)
         return;
     std::error_code ec;
-    lastInvite = fs::exists(last, ec);
+    lastInvite = fs::exists(lastInvitation, ec);
     if (fs::is_directory(hosted, ec)) {
         for (const auto& entry :
              fs::directory_iterator(hosted, fs::directory_options::skip_permission_denied, ec)) {
@@ -109,7 +109,7 @@ bool App::network() {
             return true;
         }
         if (!quiet && !server && !savedLink) {
-            net::writeInvite(last, invitation);
+            net::writeInvite(lastInvitation, invitation);
             savedLink = true;
         }
         choice = client->seat;
@@ -198,7 +198,7 @@ void App::onlinePanel() {
                 paper);
         button({l, y + 418, 317, 46}, "Paste invite and join", [this] { pasteInvite(); }, "Ctrl + V");
         button(
-            {l + 334, y + 418, 318, 46}, "Rejoin last server", [this] { joinFile(last); },
+            {l + 334, y + 418, 318, 46}, "Rejoin last server", [this] { joinFile(lastInvitation); },
             "Uses your saved seat on this device", false, lastInvite);
         ui.text(Body, {l, y + 510},
                 netNotice.empty() ? "2-6 players   /   Unclaimed powers are controlled by the computer."

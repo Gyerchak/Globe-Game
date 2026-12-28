@@ -12,16 +12,19 @@ Ink::Ink() : atlas(side * side) {
     FT_Library lib;
     if (FT_Init_FreeType(&lib))
         throw std::runtime_error("FreeType initialization failed");
+    constexpr const char* bundled[] = {"Regular", "Bold", "Mono", "Serif"};
     constexpr const char* paths[] = {"liberation/LiberationSans-Regular", "liberation/LiberationSans-Bold",
                                      "TTF/DejaVuSansMono", "TTF/Charis-Regular"};
     int x = 8, y = 4, row = 0;
     auto build = [&](Face id, int type, int px) {
         FT_Face face{};
-        for (auto path : {paths[type], type == 1 ? "TTF/DejaVuSans-Bold" : "TTF/DejaVuSans"}) {
-            auto full = std::string("/usr/share/fonts/") + path + ".ttf";
-            if (!FT_New_Face(lib, full.c_str(), 0, &face))
-                break;
-        }
+        auto fontPath = std::string("assets/fonts/") + bundled[type] + ".ttf";
+        if (FT_New_Face(lib, fontPath.c_str(), 0, &face))
+            for (auto path : {paths[type], type == 1 ? "TTF/DejaVuSans-Bold" : "TTF/DejaVuSans"}) {
+                auto full = std::string("/usr/share/fonts/") + path + ".ttf";
+                if (!FT_New_Face(lib, full.c_str(), 0, &face))
+                    break;
+            }
         if (!face)
             throw std::runtime_error("Install ttf-dejavu or the preferred fonts listed in README");
         FT_Set_Pixel_Sizes(face, 0, px);

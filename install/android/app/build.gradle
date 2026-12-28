@@ -1,0 +1,36 @@
+apply plugin: 'com.android.application'
+
+android {
+    namespace 'io.github.gyerchak.globe'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'io.github.gyerchak.globe'
+        minSdk 26
+        targetSdk 35
+        versionCode Integer.parseInt(project.property('globeCode'))
+        versionName project.property('globeVersion')
+    }
+    signingConfigs {
+        if (System.getenv('GLOBE_KEYSTORE')) {
+            distribution {
+                storeFile file(System.getenv('GLOBE_KEYSTORE'))
+                storePassword System.getenv('ANDROID_KEYSTORE_PASS')
+                keyAlias System.getenv('ANDROID_KEY_ALIAS')
+                keyPassword System.getenv('ANDROID_KEY_PASS')
+            }
+        }
+    }
+    buildTypes {
+        release {
+            signingConfig System.getenv('GLOBE_KEYSTORE') ? signingConfigs.distribution : signingConfigs.debug
+        }
+    }
+    androidResources {
+        // Keep .data and .shaders when packaging native game resources.
+        ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:!CVS:!thumbs.db:!picasa.ini:!*~'
+        noCompress += ['map', 'spv']
+    }
+    packaging {
+        jniLibs.keepDebugSymbols.add('**/*.so')
+    }
+}

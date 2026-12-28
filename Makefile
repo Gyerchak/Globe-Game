@@ -31,7 +31,7 @@ Globe: $(OBJECTS) $(SHADERS) | .data/earth.map
 	.obj/build-map
 .obj/build-map: import/cache.cpp src/render/geography.hpp src/map.hpp src/game/game.hpp src/game/game.cpp
 	@mkdir -p $(@D)
-	$(CXX) $(CPPFLAGS) -std=c++23 -O3 -Wall -Wextra -Wpedantic import/cache.cpp src/game/game.cpp $(LDLIBS) -o $@
+	$(CXX) -Isrc -std=c++23 -O3 -Wall -Wextra -Wpedantic import/cache.cpp src/game/game.cpp $(shell pkg-config --cflags --libs libpng) -pthread -o $@
 .obj/%.o: src/%.cpp
 	@mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -MMD -MP -c $< -o $@

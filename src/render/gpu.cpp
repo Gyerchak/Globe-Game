@@ -4,18 +4,31 @@
 #include <fstream>
 #include <cstring>
 #include <bit>
+#ifndef _WIN32
 #include <fcntl.h>
 #include <unistd.h>
 #include <cerrno>
+#endif
 #include <chrono>
 namespace globe {
 namespace {
 template <typename T> T check(T value) {
     if (!value)
-        throw std::runtime_error(std::string("SDL Vulkan: ") + SDL_GetError());
+        throw std::runtime_error(std::string("SDL GPU: ") + SDL_GetError());
     return value;
 }
 constexpr int tileSide = 1536;
+#ifdef __APPLE__
+constexpr auto shaderFormat = SDL_GPU_SHADERFORMAT_MSL;
+constexpr auto driver = "metal";
+constexpr auto extension = ".msl";
+constexpr auto entrypoint = "main0";
+#else
+constexpr auto shaderFormat = SDL_GPU_SHADERFORMAT_SPIRV;
+constexpr auto driver = "vulkan";
+constexpr auto extension = ".spv";
+constexpr auto entrypoint = "main";
+#endif
 constexpr char detailPath[] = "assets/earth/detail.bin";
 constexpr char cacheError[] = "Cannot read .data/earth.map. Rebuild with make -B.";
 } // namespace
@@ -61,19 +74,22 @@ void Gpu::upload(SDL_GPUTexture* tex, void const* bytes, Uint32 w, Uint32 h, Uin
 }
 SDL_GPUGraphicsPipeline* Gpu::pipeline(bool ui) {
     auto shader = [&](bool frag) {
-        auto path = std::string(".shaders/") + (ui ? "ui" : "planet") + (frag ? ".frag.spv" : ".vert.spv");
+        auto path = std::string(".shaders/") + (ui ? "ui" : "planet") +
+                    (frag ? ".frag" : ".vert") + extension;
         std::ifstream in(path, std::ios::binary | std::ios::ate);
         if (!in || in.tellg() <= 0)
-            throw std::runtime_error("Build missing shader " + path + " with make");
+            throw std::runtime_error("Missing or empty shader " + path);
         std::vector<Uint8> data(in.tellg());
         in.seekg(0);
         if (!in.read(reinterpret_cast<char*>(data.data()), data.size()))
             throw std::runtime_error("Could not read " + path);
         SDL_GPUShaderCreateInfo info{};
-        info.code = data.data();
         info.code_size = data.size();
-        info.entrypoint = "main";
-        info.format = SDL_GPU_SHADERFORMAT_SPIRV;
+        if (shaderFormat == SDL_GPU_SHADERFORMAT_MSL)
+            data.push_back(0); // Metal consumes UTF-8 source.
+        info.code = data.data();
+        info.entrypoint = entrypoint;
+        info.format = shaderFormat;
         info.stage = frag ? SDL_GPU_SHADERSTAGE_FRAGMENT : SDL_GPU_SHADERSTAGE_VERTEX;
         info.num_samplers = frag ? (ui ? 1 : 4) : 0;
         info.num_uniform_buffers = frag != ui;
@@ -107,7 +123,7 @@ SDL_GPUGraphicsPipeline* Gpu::pipeline(bool ui) {
     return check(result);
 }
 Gpu::Gpu(SDL_Window* w, Ink& ui, Geography& map, bool debug) : window(w) {
-    dev = check(SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV, debug, "vulkan"));
+    dev = check(SDL_CreateGPUDevice(shaderFormat, debug, driver));
     check(SDL_ClaimWindowForGPUDevice(dev, w));
     format = SDL_GetGPUSwapchainTextureFormat(dev, w);
     name = SDL_GetStringProperty(SDL_GetGPUDeviceProperties(dev), SDL_PROP_GPU_DEVICE_NAME_STRING, "GPU");
@@ -192,11 +208,20 @@ void Gpu::uploadEarth(std::istream& input) {
         SDL_ReleaseGPUTransferBuffer(dev, slot.buf);
     }
 }
-// Read exactly the visible stripe of each row. pread avoids the extra
+// Read the visible stripe of each row. On POSIX, pread avoids an extra
 // seek and buffered read-ahead on this sparse, 32 KiB-stride access.
 namespace {
 bool readPatch(int x, int y, uint8_t* dst) {
     constexpr int side = 32768;
+#ifdef _WIN32
+    std::ifstream file(detailPath, std::ios::binary);
+    auto readBytes = [&](std::streamoff at, int size) {
+        if (size && !file.seekg(at).read(reinterpret_cast<char*>(dst), size))
+            return false;
+        dst += size;
+        return true;
+    };
+#else
     int file = open(detailPath, O_RDONLY | O_CLOEXEC);
     if (file < 0)
         return false;
@@ -213,14 +238,17 @@ bool readPatch(int x, int y, uint8_t* dst) {
         }
         return true;
     };
+#endif
     int left = (x - tileSide / 2 + side) % side;
     int first = std::min(tileSide, side - left);
     bool ok = true;
     for (int row = 0; ok && row < tileSide; ++row) {
-        off_t at = side * std::clamp(y - tileSide / 2 + row, 0, side - 1);
+        auto at = side * std::clamp(y - tileSide / 2 + row, 0, side - 1);
         ok = readBytes(at + left, first) && readBytes(at, tileSide - first);
     }
+#ifndef _WIN32
     close(file);
+#endif
     return ok;
 }
 } // namespace

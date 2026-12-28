@@ -9,13 +9,13 @@ namespace globe {
 using std::format;
 using std::string;
 using std::to_string;
-namespace {
-constexpr char autosave[] = "saves/voyage.sav";
-constexpr char manualsave[] = "saves/charter.sav";
-} // namespace
-App::App(SDL_Window* w, bool debug, bool test) : window(w), map(game), gpu(w, ui, map, debug), quiet(test) {
+App::App(SDL_Window* w, bool debug, bool test, net::Path root)
+    : window(w), storage(std::move(root)), autosave(storage / "saves/voyage.sav"),
+      manualsave(storage / "saves/charter.sav"), hosted(storage / "saves/hosted"),
+      lastInvitation(storage / "saves/last-invite.txt"), map(game), gpu(w, ui, map, debug), quiet(test) {
+    profile = storage / "saves/online";
     if (!quiet) {
-        std::filesystem::create_directories("saves");
+        std::filesystem::create_directories(storage / "saves");
         canResume = std::filesystem::exists(autosave);
         hasSave = std::filesystem::exists(manualsave);
         settings(false);
@@ -39,11 +39,11 @@ App::~App() {
 }
 void App::settings(bool write) {
     if (write) {
-        std::ofstream out("settings.cfg");
+        std::ofstream out(storage / "settings.cfg");
         out << cap << " " << gpu.vsync << " " << relief << " " << routes << " " << labels << '\n';
     } else {
         bool sync = true;
-        if (std::ifstream("settings.cfg") >> cap >> sync >> relief >> routes >> labels) {
+        if (std::ifstream(storage / "settings.cfg") >> cap >> sync >> relief >> routes >> labels) {
             relief = std::clamp(relief, 0.f, 6.f);
             if (cap != 60 && cap != 120 && cap != 0)
                 cap = 0;
@@ -320,8 +320,62 @@ void App::click(int count) {
             message(location());
     }
 }
+void App::touch(const SDL_TouchFingerEvent& e) {
+    auto p = vec2(e.x * width, e.y * height);
+    auto& a = fingers[0];
+    auto& b = fingers[1];
+    if (e.type == SDL_EVENT_FINGER_DOWN) {
+        if (!a.down) {
+            a = {e.fingerID, p, p, true};
+            dragged = false;
+            mouse = p;
+        } else if (!b.down) {
+            b = {e.fingerID, p, p, true};
+            dragged = true;
+        }
+        return;
+    }
+    auto& f = (a.down && e.fingerID == a.id) ? a : b;
+    if (!f.down || f.id != e.fingerID)
+        return;
+    if (e.type != SDL_EVENT_FINGER_MOTION) {
+        bool tap = !dragged && e.type == SDL_EVENT_FINGER_UP && glm::distance(p, f.start) < 10;
+        f.down = false;
+        if (!a.down && b.down) {
+            a = b;
+            b.down = false;
+        }
+        if (tap) {
+            mouse = p;
+            click(1);
+        }
+        mouse = {-100, -100};
+        return;
+    }
+    vec2 delta = p - f.at;
+    float oldSpan = glm::distance(a.at, b.at);
+    f.at = p;
+    dragged |= glm::distance(p, f.start) > 9;
+    if (!dragged || mode == Mode::Title || panel != Panel::None)
+        return;
+    mouse = {-100, -100};
+    if (b.down) {
+        float span = glm::distance(a.at, b.at);
+        if (span > 8 && oldSpan > 8) {
+            wheelAnchor = (a.at + b.at) * .5f;
+            cam.zoom(std::log(oldSpan / span));
+        }
+    } else
+        cam.rotate({-delta.x, delta.y});
+}
 void App::event(const SDL_Event& e) {
     switch (e.type) {
+    case SDL_EVENT_FINGER_DOWN:
+    case SDL_EVENT_FINGER_UP:
+    case SDL_EVENT_FINGER_MOTION:
+    case SDL_EVENT_FINGER_CANCELED:
+        touch(e.tfinger);
+        break;
     case SDL_EVENT_QUIT:
     case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
         quit = true;
@@ -513,8 +567,8 @@ void App::frame(float dt, const string& shot) {
     }
     if (diagnostics)
         ui.text(Mono, {width / 2, height - 95},
-                format("{:.0f} FPS   {:.2f} ms   Vulkan   {}", fps, 1000.f / std::max(1.f, fps), gpu.name),
-                paper, .5f);
+                format("{:.0f} FPS   {:.2f} ms   {}", fps, 1000.f / std::max(1.f, fps), gpu.name), paper,
+                .5f);
     bool hover = false;
     for (auto it = spots.rbegin(); it != spots.rend(); ++it)
         if (it->box.has(mouse)) {

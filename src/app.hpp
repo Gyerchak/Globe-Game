@@ -12,6 +12,15 @@ struct Hotspot {
 };
 class App {
     SDL_Window* window;
+    net::Path storage, autosave, manualsave, hosted, lastInvitation;
+    struct Finger {
+        SDL_FingerID id{};
+        vec2 at{}, start{};
+        bool down = false;
+    };
+    Finger fingers[2]{};
+    bool dragged = false;
+    void touch(const SDL_TouchFingerEvent& event);
     Game game;
     Geography map;
     Ink ui;
@@ -81,7 +90,7 @@ class App {
     bool quit = false;
     int cap = 0;
     float fps = 0;
-    App(SDL_Window*, bool debug, bool test);
+    App(SDL_Window*, bool debug, bool test, net::Path root = {});
     ~App();
     void event(const SDL_Event&);
     void frame(float dt, const std::string& shot = {});
