@@ -55,7 +55,7 @@ class Game {
   private:
     friend class Match;
     // Zero retains the original solo turn and save rules.
-    unsigned players=0;
+    unsigned players = 0;
     std::vector<int> history;
     static constexpr int factionCount = 6;
     int agreements[factionCount][factionCount]{};

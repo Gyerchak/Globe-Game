@@ -2,7 +2,7 @@
 
 Command one of six maritime powers on a rotating Earth. Settle ports, secure trade goods, negotiate pacts and take territory. You have two orders each year. Reach 160 prestige first or lead the standings at the end of 1550.
 
-![Globe with the Baltic League selected](docs/title.png)
+![Globe with the Baltic League selected](docs/menu.png)
 
 ## Play
 
@@ -13,7 +13,13 @@ Run `./Globe` from this folder. The executable finds shaders and data relative t
 3. Choose **End year**. You now have 51 gold. Keeping grain and timber through 1503 earns a contract payment.
 4. Open **Standings** and click a rival to visit its ports. Or expand west out of the Baltic via Copenhagen.
 
-See the [campaign rules](src/game/RULES.md) for costs, defenses, contracts, trade and victory scoring. Names and borders are stylized. This is a single-player alternate history.
+See the [campaign rules](src/game/RULES.md) for costs, defenses, contracts, trade and victory scoring. Names and borders are stylized. Play solo or share the alternate-history campaign with up to five friends.
+
+## Multiplayer
+
+Press **M** at the title screen, choose your LAN or private-network address and select **Host new game**. Share **Copy invite** privately. Friends use **Paste invite and join**. Choose powers and mark ready after everyone joins.
+
+The separate `GlobeServer` executable runs headlessly. See [hosting, reconnects and turn rules](docs/multiplayer.md) and the [original design checklist](docs/design-audit.md).
 
 ![Copenhagen selected after the first year](docs/campaign.png)
 
@@ -31,6 +37,7 @@ Use **Explore Earth** for a free camera without turns. **World** resets to a vie
 | R, Home, left / right | World, selected port, cycle owned ports |
 | G, L, T, N | Map layer, grid, routes, port names |
 | 1 through 4, Space | Issue a listed order, end the year |
+| M on the title screen | Open multiplayer |
 | Tab, H, Esc | Standings, guide, menu or back |
 | F or F11, F2, F3 | Fullscreen, hide HUD, performance readout |
 | F5, F9 | Write or restore a manual save |
@@ -39,7 +46,7 @@ Use **Explore Earth** for a free camera without turns. **World** resets to a vie
 
 ## Build on Linux
 
-Use Make, a C++23 compiler with `std::format`, SDL 3.4+, Vulkan with a working graphics driver, GLM, FreeType, libpng, pkg-config and glslc. On this Arch-based system the relevant packages are `base-devel sdl3 vulkan-icd-loader glm freetype2 libpng shaderc ttf-dejavu`. The preferred fonts are `ttf-liberation`, `ttf-charis` and `ttf-dejavu`. The current font search uses Arch's system font directories. Tests also use `spirv-tools` and GPU validation uses `vulkan-validation-layers`.
+Use Make, a C++23 compiler with `std::format`, SDL 3.4+, Vulkan with a working graphics driver, GLM, FreeType, libpng, pkg-config, glslc, ZeroMQ with CURVE and libsodium. On this Arch-based system the relevant packages are `base-devel sdl3 vulkan-icd-loader glm freetype2 libpng shaderc ttf-dejavu zeromq libsodium`. The preferred fonts are `ttf-liberation`, `ttf-charis` and `ttf-dejavu`. The current font search uses Arch's system font directories. Tests also use `spirv-tools` and GPU validation uses `vulkan-validation-layers`.
 
 ```sh
 make -j5

@@ -11,7 +11,11 @@
 namespace globe {
 using Clock = std::chrono::steady_clock;
 void App::sample(string_view view) {
-    if (view == "title")
+    if (view == "lobby" || view == "online")
+        demoRoom(view == "online");
+    else if (view == "multiplayer")
+        multiplayer();
+    else if (view == "title")
         home();
     else if (view == "resume") {
         home();
@@ -177,8 +181,11 @@ void App::smoke() {
         sample(view);
         frame(.016f);
     }
+    demoRoom(true);
+    require(!client->mayAct() && game.ports[13].market == 1, "hosted game turn");
+    home();
     gpu.wait();
-    std::cout << "Input, rendering, campaign and navigation smoke tests passed\n";
+    std::cout << "Input, rendering, solo, hosted multiplayer and navigation checks passed\n";
 }
 } // namespace globe
 
@@ -186,10 +193,20 @@ int main(int argc, char** argv) {
     try {
         std::string view = "title", shot;
         int w = 1440, h = 864, frames = 0;
-        bool debug = false, smoke = false;
+        bool debug = false, smoke = false, multiplayer = false;
+        std::filesystem::path join;
+        int profile = 0;
         for (int i = 1; i < argc; i++) {
             std::string a = argv[i];
-            if (a == "--validate")
+            if (a == "--multiplayer")
+                multiplayer = true;
+            else if (a == "--join-file" && i + 1 < argc)
+                join = std::filesystem::absolute(argv[++i]);
+            else if (a == "--profile" && i + 1 < argc) {
+                profile = std::stoi(argv[++i]);
+                if (profile < 1 || profile > 6)
+                    throw std::invalid_argument("Choose a profile from 1 to 6");
+            } else if (a == "--validate")
                 debug = true;
             else if (a == "--smoke")
                 smoke = true;
@@ -202,7 +219,8 @@ int main(int argc, char** argv) {
                 w = std::clamp(std::stoi(argv[++i]), 960, 7680);
                 h = std::clamp(std::stoi(argv[++i]), 540, 4320);
             } else
-                throw std::runtime_error("Usage: Globe [--validate] [--size W H] [--smoke | --benchmark "
+                throw std::runtime_error("Usage: Globe [--multiplayer | --join-file PATH] [--profile N] "
+                                         "[--validate] [--size W H] [--smoke | --benchmark "
                                          "frames | --capture view out.png]");
         }
         auto initStart = globe::Clock::now();
@@ -222,6 +240,14 @@ int main(int argc, char** argv) {
             throw std::runtime_error(SDL_GetError());
         SDL_SetWindowMinimumSize(window.get(), 960, 540);
         globe::App app(window.get(), debug, test);
+        if (profile)
+            app.profile /= "player-" + std::to_string(profile);
+        if (!test) {
+            if (!join.empty())
+                app.joinFile(join);
+            else if (multiplayer)
+                app.multiplayer();
+        }
         if (smoke) {
             app.smoke();
             return 0;
@@ -250,16 +276,23 @@ int main(int argc, char** argv) {
         bool first = true;
         while (!app.quit) {
             SDL_Event e;
-            if (int timeout = app.idleTimeout(); !first && timeout != 0) {
+            const bool networkChanged = app.network();
+            if (int timeout = app.idleTimeout(); !first && !networkChanged && timeout != 0) {
+                // Check the socket while idle without redrawing the whole board on every poll.
+                bool polling = app.online() && (timeout < 0 || timeout > 25);
+                if (polling)
+                    timeout = 25;
                 if (timeout < 0 ? SDL_WaitEvent(&e) : SDL_WaitEventTimeout(&e, timeout))
                     app.event(e);
+                else if (polling)
+                    continue;
                 previous = globe::Clock::now() - milliseconds(8);
             }
             auto begin = globe::Clock::now();
             while (SDL_PollEvent(&e))
                 app.event(e);
             if (SDL_GetWindowFlags(window.get()) & SDL_WINDOW_MINIMIZED) {
-                if (SDL_WaitEventTimeout(&e, 250))
+                if (SDL_WaitEventTimeout(&e, app.online() ? 25 : 250))
                     app.event(e);
                 continue;
             }

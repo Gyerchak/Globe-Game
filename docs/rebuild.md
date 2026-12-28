@@ -11,7 +11,7 @@ The starting point is [Gyerchak/Globe-Game at dc309d9](https://github.com/Gyerch
 
 ## Gameplay decisions
 
-The date range, fictional powers, 99-port trade graph, rules, contracts and 160-point target are new design choices. All powers can settle and attack through the same links. The five rivals invest, research and expand using a deterministic policy. Rivals accept player-proposed trade pacts and do not initiate them. Contracts pay for access to actual goods through holdings or pacts.
+The date range, fictional powers, 99-port trade graph, rules, contracts and 160-point target are new design choices. All powers can settle and attack through the same links. The five rivals invest, research and expand using a deterministic policy. AI rivals accept player-proposed trade pacts and do not initiate them. In [hosted multiplayer](multiplayer.md), human players choose whether to accept. Contracts pay for access to actual goods through holdings or pacts.
 
 Strategic land regions use spherical distance to port centers clipped to the imported coast. The 36 ocean labels use separate reference points. Neither approximates a historical border survey. Seaways and land transfers are represented by graph links. The fine hex IDs are separate from strategic ownership.
 

@@ -8,3 +8,5 @@
 /settings.cfg
 *.tmp
 /.data/
+/GlobeServer
+/rooms/

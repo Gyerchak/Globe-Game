@@ -1,14 +1,29 @@
 CXX ?= g++
-PKGS := sdl3 freetype2 libpng
+NET := libzmq libsodium
+PKGS := sdl3 freetype2 libpng $(NET)
 CPPFLAGS += -Isrc $(shell pkg-config --cflags $(PKGS))
 CXXFLAGS := -std=c++23 -Wall -Wextra -Wpedantic -Wshadow -O3 -flto=auto -DNDEBUG $(EXTRA_FLAGS)
-LDLIBS := $(shell pkg-config --libs $(PKGS)) -pthread
-SOURCES := $(wildcard src/*.cpp src/render/*.cpp) src/game/game.cpp
+LDLIBS = $(shell pkg-config --libs $(PKGS)) -pthread
+SOURCES := $(wildcard src/*.cpp src/render/*.cpp src/net/*.cpp) src/game/game.cpp
 OBJECTS := $(patsubst src/%.cpp,.obj/%.o,$(SOURCES))
 SHADERS := $(patsubst src/shaders/%,.shaders/%.spv,$(wildcard src/shaders/*.vert src/shaders/*.frag))
 export TMPDIR := $(CURDIR)/.obj
-.PHONY: all test validate
-all: Globe
+.PHONY: all test validate test-server
+all: Globe GlobeServer
+SERVER_OBJS := .obj/server.o .obj/server/game.o .obj/server/match.o .obj/server/online.o
+NET_FLAGS = -Isrc $(shell pkg-config --cflags $(NET))
+NET_LIBS = $(shell pkg-config --libs $(NET)) -pthread
+GlobeServer: $(SERVER_OBJS)
+	$(CXX) $(CXXFLAGS) $^ $(NET_LIBS) -o $@
+.obj/server.o: server/main.cpp
+	@mkdir -p $(@D)
+	$(CXX) $(NET_FLAGS) $(CXXFLAGS) -MMD -MP -c $< -o $@
+.obj/server/%.o: src/net/%.cpp
+	@mkdir -p $(@D)
+	$(CXX) $(NET_FLAGS) $(CXXFLAGS) -MMD -MP -c $< -o $@
+.obj/server/game.o: src/game/game.cpp
+	@mkdir -p $(@D)
+	$(CXX) $(NET_FLAGS) $(CXXFLAGS) -MMD -MP -c $< -o $@
 Globe: $(OBJECTS) $(SHADERS) | .data/earth.map
 	$(CXX) $(CXXFLAGS) $(OBJECTS) $(LDLIBS) -o $@
 .data/earth.map: assets/earth/atlas.png assets/earth/land.txt .obj/build-map
@@ -31,7 +46,22 @@ validate: $(SHADERS)
 .obj/map-tests: tests/map.cpp src/map.hpp
 	@mkdir -p .obj
 	$(CXX) $(CPPFLAGS) -std=c++23 -O2 -Wall -Wextra tests/map.cpp -o $@
-test: validate .obj/sim-tests .obj/map-tests
+.obj/online-tests: tests/online.cpp $(filter-out .obj/server.o,$(SERVER_OBJS))
+	@mkdir -p $(@D)
+	$(CXX) $(NET_FLAGS) $(CXXFLAGS) $^ $(NET_LIBS) -o $@
+test-server: GlobeServer .obj/online-tests
+	.obj/online-tests .obj
+	sh tests/dedicated.sh
+test: validate .obj/sim-tests .obj/map-tests test-server
 	.obj/map-tests
 	.obj/sim-tests .obj
--include $(OBJECTS:.o=.d)
+-include $(OBJECTS:.o=.d) $(SERVER_OBJS:.o=.d)
+
+.PHONY: server-package
+server-package: build/globe-server-source.tar.gz
+SERVER_FILES := Makefile LICENSE docs/multiplayer.md docs/lobby.png server/main.cpp \
+    src/game/game.cpp src/game/game.hpp src/net/match.cpp src/net/match.hpp \
+    src/net/online.cpp src/net/online.hpp tests/online.cpp tests/dedicated.sh
+build/globe-server-source.tar.gz: $(SERVER_FILES)
+	@mkdir -p $(@D)
+	tar -czf $@ --transform='s,^,globe-server/,' $(SERVER_FILES)

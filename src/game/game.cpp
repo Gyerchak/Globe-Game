@@ -20,8 +20,7 @@ struct Goods {
 
     bool contains(std::string_view good) const {
         const auto end = local.begin() + used;
-        return std::find(local.begin(), end, good) != end ||
-               std::ranges::find(extra, good) != extra.end();
+        return std::find(local.begin(), end, good) != end || std::ranges::find(extra, good) != extra.end();
     }
 
     void add(std::string_view good) {
@@ -45,8 +44,7 @@ struct PortScore {
         points += 6 + 3 * port.market + port.fort;
     }
 
-    template <size_t N>
-    int total(const Nation& nation, const int (&agreements)[N]) const {
+    template <size_t N> int total(const Nation& nation, const int (&agreements)[N]) const {
         return points ? points + goods.size() * 3 + 5 * nation.tech + nation.fleet +
                             8 * std::ranges::count(agreements, 1)
                       : 0;
@@ -259,9 +257,8 @@ bool Game::reachable(int p) const {
     if (tech >= noRoute)
         return true;
     return std::ranges::any_of(links, [&](const Link& link) {
-        return link.tech <= tech &&
-               ((link.a == p && ports[link.b].owner == human) ||
-                (link.b == p && ports[link.a].owner == human));
+        return link.tech <= tech && ((link.a == p && ports[link.b].owner == human) ||
+                                     (link.b == p && ports[link.a].owner == human));
     });
 }
 bool Game::pact(int a, int b) const {
@@ -359,7 +356,8 @@ std::vector<Action> Game::orders(int p) const {
         if (reason.empty() && n.gold < cost)
             reason = "Need " + to_string(cost - n.gold) + " more gold";
         bool enabled = reason.empty();
-        list.push_back({id, std::move(label), cost ? to_string(cost) + "g" : "Free", std::move(reason), enabled});
+        list.push_back(
+            {id, std::move(label), cost ? to_string(cost) + "g" : "Free", std::move(reason), enabled});
     };
     if (p >= 0 && p < int(ports.size())) {
         const auto& t = ports[p];
@@ -388,10 +386,13 @@ std::vector<Action> Game::orders(int p) const {
             add(Order::Attack, "Attack (-2 ships)", blocked);
             if (pact(human, f))
                 add(Order::Break, "Break pact");
-            else if(players & (1u<<f)){
-                if(offers[human][f]) add(Order::Break,"Withdraw offer");
-                else add(Order::Pact,offers[f][human]?"Accept pact":"Offer trade pact",agreements[human][f]<0?"Truce this year":"");
-            }else
+            else if (players & (1u << f)) {
+                if (offers[human][f])
+                    add(Order::Break, "Withdraw offer");
+                else
+                    add(Order::Pact, offers[f][human] ? "Accept pact" : "Offer trade pact",
+                        agreements[human][f] < 0 ? "Truce this year" : "");
+            } else
                 add(Order::Pact, "Trade pact (+4/yr)", agreements[human][f] < 0 ? "Truce this year" : "");
         }
     }
@@ -462,18 +463,18 @@ void Game::execute(int f, int p, Order id, int cost) {
         break;
     case Order::Pact:
     case Order::Break:
-        if(players&(1u<<other)){
-            if(id==Order::Pact && !offers[other][f]){
-                offers[f][other]=true;
-                note(n.name+" offered a pact to "+nations[other].name);
+        if (players & (1u << other)) {
+            if (id == Order::Pact && !offers[other][f]) {
+                offers[f][other] = true;
+                note(n.name + " offered a pact to " + nations[other].name);
                 break;
             }
-            if(id==Order::Break && offers[f][other]){
-                offers[f][other]=false;
-                note(n.name+" withdrew its offer");
+            if (id == Order::Break && offers[f][other]) {
+                offers[f][other] = false;
+                note(n.name + " withdrew its offer");
                 break;
             }
-            offers[other][f]=offers[f][other]=false;
+            offers[other][f] = offers[f][other] = false;
         }
         agreements[other][f] = agreements[f][other] = id == Order::Pact ? 1 : -1;
         if (f == human)
@@ -537,7 +538,10 @@ void Game::ai(int f) {
             if (t.owner != f)
                 continue;
             if (n.fleet < fleetMax && (phase == 1 || frontier))
-                consider(p, Order::Fleet, frontier && n.fleet < 5 ? 80 : phase == 1 ? 50 : 20,
+                consider(p, Order::Fleet,
+                         frontier && n.fleet < 5 ? 80
+                         : phase == 1            ? 50
+                                                 : 20,
                          price(f, p, Order::Fleet));
             if (k == 0 && phase == 4 && t.fort < 3)
                 consider(p, Order::Fort, 56 - t.fort, price(f, p, Order::Fort));
@@ -556,7 +560,8 @@ void Game::finish() {
     for (const auto& port : ports) {
         if (port.owner >= 0 && port.owner < int(nations.size()))
             scores[port.owner].add(port);
-        humanAlive |= players ? (port.owner>=0 && (players & (1u<<port.owner)))!=0 : port.owner==human;
+        humanAlive |=
+            players ? (port.owner >= 0 && (players & (1u << port.owner))) != 0 : port.owner == human;
     }
 
     int leader = 0;
@@ -581,7 +586,7 @@ void Game::endTurn() {
         return;
     history.push_back(-1);
     for (int i = 0; i < int(nations.size()); ++i)
-        if (i != human && !(players & (1u<<i)) && !over)
+        if (i != human && !(players & (1u << i)) && !over)
             ai(i);
     if (over)
         return;
@@ -622,7 +627,8 @@ std::string encode(int human, const std::vector<int>& history) {
 }
 } // namespace
 bool Game::save(const std::filesystem::path& path) const {
-    if(players)return false;
+    if (players)
+        return false;
     auto tmp = path;
     tmp += ".tmp";
     std::ofstream out(tmp, std::ios::binary | std::ios::trunc);

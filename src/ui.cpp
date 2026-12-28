@@ -70,14 +70,19 @@ void App::title() {
         hint = canResume ? "Start fresh and replace the autosave"
                          : "Take command of " + game.ports[nation.home].name;
     yy += 62;
-    button({x, yy, 173, 42}, "Explore Earth", [this] { atlas(); });
-    button({x + 184, yy, 173, 42}, "How to play", [this] { panel = Panel::Help; });
-    for (int i = 0; i < 2; i++) {
-        Box link{x + float(112 * i), height - 56, 95, 36};
-        ui.text(Small, {link.x, link.y + 18}, i == 0 ? "SETTINGS" : "QUIT", link.has(mouse) ? gold : dim, 0,
-                1.4);
+    button({x, yy, 173, 42}, "Multiplayer", [this] { multiplayer(); }, "Host or join a private server   [M]");
+    button({x + 184, yy, 173, 42}, "Explore Earth", [this] { atlas(); });
+    for (int i = 0; i < 3; i++) {
+        Box link{x + float(133 * i), height - 56, 115, 36};
+        ui.text(Small, {link.x, link.y + 18},
+                i == 0   ? "HOW TO PLAY"
+                : i == 1 ? "SETTINGS"
+                         : "QUIT",
+                link.has(mouse) ? gold : dim, 0, 1.4);
         registerBox(link, [this, i] {
             if (i == 0)
+                panel = Panel::Help;
+            else if (i == 1)
                 panel = Panel::Menu;
             else
                 quit = true;
@@ -297,9 +302,16 @@ void App::campaign() {
         "Compare powers and sign trade pacts   [Tab]");
     button(
         {width - 95, 14, 76, 39}, "Menu", [this] { panel = Panel::Menu; },
-        "Save, restore or change settings   [Esc]");
+        client ? "Server and display settings   [Esc]" : "Save, restore or change settings   [Esc]");
     float x = 21, y = 88, w = 295;
     auto orders = game.orders(selected);
+    if (client && !client->mayAct())
+        for (auto& o : orders) {
+            o.enabled = false;
+            o.reason = !client->connected                      ? "Offline"
+                       : client->match->active() != game.human ? "Please wait"
+                                                               : "Sending...";
+        }
     float bottom = y + 167 + orders.size() * 44;
     panelBox({x, y, w, bottom - y});
     ui.rect({x, y, 4, 52}, c);
@@ -366,16 +378,29 @@ void App::campaign() {
     y = height - 93;
     panelBox({width - 257, y, 237, 73});
     ui.text(Heading, {width - 237, y + 34}, to_string(game.year), paper);
+    if (client && !game.over) {
+        int active = client->match->active();
+        auto caption = !client->connected                    ? std::string("Reconnecting...")
+                       : !(client->present & (1u << active)) ? game.nations[active].name + " away"
+                       : active == game.human                ? std::string("Your turn")
+                                                             : game.nations[active].name + " to play";
+        panelBox({width - 257, y - 47, 237, 39});
+        ui.text(Bold, {width - 138, y - 28}, caption, client->connected ? flag(active) : gold, .5f, 0, 220);
+    }
     if (button(
-            {width - 162, y + 12, 130, 49}, game.over ? "Results" : "End year",
+            {width - 162, y + 12, 130, 49},
+            game.over ? "Results"
+            : client  ? client->mayAct() ? "End turn" : "Waiting"
+                      : "End year",
             [this] {
                 if (game.over)
                     panel = Panel::Result;
                 else
                     advance();
             },
-            {}, true))
+            {}, true, game.over || !client || client->mayAct()))
         hint = game.over ? "Review final scores"
+               : client  ? "Pass control to the next power   [Space]"
                          : format("{} orders left   /   End year   [Space]", game.actions);
     if (!game.over && game.year == 1500 && game.actions == 2) {
         Box tip{width - 274, 88, 254, 123};
@@ -472,16 +497,24 @@ void App::overlay() {
     if (panel == Panel::Menu) {
         float left = x + 32;
         button({left, y + 105, w - 64, 45}, "Resume", [this] { panel = Panel::None; }, {}, true);
-        button(
-            {left, y + 163, 195, 40}, "Save   /   F5",
-            [this] {
-                save(true);
-                panel = Panel::None;
-            },
-            "Keep a separate manual save", false, mode == Mode::Campaign);
-        button(
-            {left + 208, y + 163, 196, 40}, "Restore   /   F9", [this] { load(true); },
-            "Open the manual save", false, hasSave);
+        if (client) {
+            button(
+                {left, y + 163, 195, 40}, server ? "Copy invite" : "Server saves", [this] { copyInvite(); },
+                "Server saves automatically", false, bool(server));
+            button({left + 208, y + 163, 196, 40}, server ? "Stop hosting" : "Disconnect",
+                   [this] { home(); });
+        } else {
+            button(
+                {left, y + 163, 195, 40}, "Save   /   F5",
+                [this] {
+                    save(true);
+                    panel = Panel::None;
+                },
+                "Keep a separate manual save", false, mode == Mode::Campaign);
+            button(
+                {left + 208, y + 163, 196, 40}, "Restore   /   F9", [this] { load(true); },
+                "Open the manual save", false, hasSave);
+        }
         button({left, y + 216, w - 64, 39}, "Captain's guide", [this] { panel = Panel::Help; });
         ui.text(Small, {left, y + 287}, "DISPLAY", gold, 0, 1.8);
         button({left, y + 308, 195, 41}, gpu.vsync ? "VSync on" : "VSync off",
@@ -501,10 +534,13 @@ void App::overlay() {
             },
             "Change hill shading");
         ui.text(Mono, {left, y + 431}, "Vulkan   /   " + gpu.name, dim, 0, 0, w - 64);
-        ui.text(Mono, {left, y + 455}, "F3   Performance     F2   Hide interface", dim);
+        ui.text(Mono, {left, y + 455},
+                client ? client->endpoint() + "   /   " + client->status
+                       : "F3   Performance     F2   Hide interface",
+                dim, 0, 0, w - 64);
         button(
             {left, y + 490, w - 64, 42}, "Main menu", [this] { home(); },
-            "Your campaign autosaves after every order");
+            client ? "Leave the hosted game" : "Your campaign autosaves after every order");
         button({left, y + 546, w - 64, 42}, "Quit game", [this] { quit = true; });
     } else if (panel == Panel::Help) {
         auto section = [&](float top, string_view heading, std::initializer_list<string_view> lines) {
@@ -515,12 +551,17 @@ void App::overlay() {
         section(
             112, "THE RACE FOR 160 PRESTIGE",
             {"You have two orders each year. Gold carries over, unused orders expire. The highest score wins",
-             "at the end of 1550 if nobody reaches 160. Lose your last port and your campaign ends."});
+             client
+                 ? "after 1550 if nobody reaches 160. Eliminated players can watch the remaining powers."
+                 : "at the end of 1550 if nobody reaches 160. Lose your last port and your campaign ends."});
         section(
             197, "YOUR FIRST ORDERS",
             {"Choose a connected port, then Settle. Build a market to increase income. Navigation opens "
              "longer",
-             "routes. Click a rival in Standings to propose a trade pact. Both powers gain 4 gold each year.",
+             client ? "routes. Players must accept your pact. You pay 35 gold to offer it. Acceptance costs "
+                      "one order."
+                    : "routes. Click a rival in Standings to propose a trade pact. Both powers gain 4 gold "
+                      "each year.",
              "To capture a port, bring at least two ships and more strength than its defense. You lose two "
              "ships.",
              "Fulfill contracts for 20 gold. Control both goods or get them through pacts at the end of the "
@@ -538,7 +579,10 @@ void App::overlay() {
              "   Tab    Standings",
              "G    Layers        L    Grid        T    Routes        N    Names        F2    Hide interface  "
              "      Esc    Menu",
-             "1 - 4    Order        Space    End year        F5 / F9    Save / restore        H    Guide"});
+             client ? "1 - 4    Order        Space    End turn        The host saves automatically.        H "
+                      "   Guide"
+                    : "1 - 4    Order        Space    End year        F5 / F9    Save / restore        H    "
+                      "Guide"});
         button(
             {x + w - 213, y + h - 69, 181, 43}, "Back to the map", [this] { panel = Panel::None; }, {}, true);
     } else {
@@ -568,10 +612,12 @@ void App::overlay() {
             ui.rect(b, b.has(mouse) && count ? rgb(0x24414a) : rgb(0x102630));
             ui.diamond({x + 42, y + yy}, 4, flag(f));
             row(yy, n.name,
-                !count                     ? "Eliminated"
-                : f == game.human          ? "You"
-                : game.pact(f, game.human) ? "Trading"
-                                           : "Rival",
+                !count            ? "Eliminated"
+                : f == game.human ? "You"
+                : client && (client->match->mask() & (1u << f)) && !(client->present & (1u << f)) ? "Away"
+                : game.pact(f, game.human)                                                        ? "Trading"
+                : client ? (client->match->mask() & (1u << f)) ? "Player" : "AI"
+                         : "Rival",
                 to_string(count), to_string(n.fleet), to_string(game.power(f)), to_string(game.score(f)),
                 flag(f));
             if (count)

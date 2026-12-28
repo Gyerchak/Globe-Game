@@ -1,10 +1,11 @@
 #pragma once
 #include "render/gpu.hpp"
+#include "net/online.hpp"
 #include <functional>
 #include <string>
 namespace globe {
 enum class Mode { Title, Campaign, Atlas };
-enum class Panel { None, Menu, Help, Ledger, Result };
+enum class Panel { None, Menu, Help, Ledger, Result, Online };
 struct Hotspot {
     Box box;
     std::function<void()> fire;
@@ -34,6 +35,21 @@ class App {
     bool quiet = false, canResume = false, hasSave = false, diagnostics = false;
     SDL_AudioStream* audio = nullptr;
     SDL_Cursor *pointer{}, *normalCursor{};
+    std::unique_ptr<net::Host> server;
+    std::unique_ptr<net::Client> client;
+    std::vector<std::string> interfaces;
+    size_t selectedInterface = 0;
+    std::string invitation, netNotice;
+    net::Path lastRoom;
+    int onlineRevision = -1;
+    bool lastInvite = false, savedLink = false;
+    void onlinePanel();
+    void hostRoom(bool resume);
+    void joinRoom(std::string url);
+    void pasteInvite();
+    void copyInvite();
+    void leaveRoom();
+    void demoRoom(bool play);
     void sound(bool resolve = false);
     void message(std::string s);
     void registerBox(Box, std::function<void()> f = {});
@@ -73,5 +89,10 @@ class App {
     void benchmark(int frames);
     int idleTimeout() const;
     void smoke();
+    net::Path profile = "saves/online";
+    void multiplayer();
+    void joinFile(const net::Path& path);
+    bool network();
+    bool online() const { return bool(client); }
 };
 } // namespace globe

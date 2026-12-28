@@ -91,6 +91,7 @@ void App::world() {
     wheelAnchor.reset();
 }
 void App::home() {
+    leaveRoom();
     mode = Mode::Title;
     panel = Panel::None;
     hidden = false;
@@ -118,7 +119,7 @@ void App::atlas() {
     grid = 0;
 }
 void App::save(bool manual) {
-    if (quiet || mode != Mode::Campaign)
+    if (quiet || client || mode != Mode::Campaign)
         return;
     if (!game.save(manual ? manualsave : autosave)) {
         message("Could not save your campaign");
@@ -131,6 +132,8 @@ void App::save(bool manual) {
         canResume = true;
 }
 void App::load(bool manual) {
+    if (client)
+        return;
     if (!game.load(manual ? manualsave : autosave)) {
         message("Save missing or unreadable");
         return;
@@ -163,6 +166,11 @@ void App::cycle(int dir) {
     }
 }
 void App::order(Order id) {
+    if (client) {
+        if (!client->submit((selected + 1) * 10 + int(id)))
+            message("Wait for your turn");
+        return;
+    }
     if (game.act(selected, id)) {
         message(game.log.front());
         save(false);
@@ -173,6 +181,11 @@ void App::order(Order id) {
 void App::advance() {
     if (game.over)
         return;
+    if (client) {
+        if (!client->submit(Match::pass))
+            message("Wait for your turn");
+        return;
+    }
     game.endTurn();
     sound(true);
     if (game.over)
@@ -191,6 +204,15 @@ void App::key(SDL_Keycode k) {
     }
     if (k == SDLK_F3) {
         diagnostics = !diagnostics;
+        return;
+    }
+    if (panel == Panel::Online) {
+        if (k == SDLK_ESCAPE)
+            home();
+        else if (k == SDLK_V && (SDL_GetModState() & SDL_KMOD_CTRL) && !client)
+            pasteInvite();
+        else if (k == SDLK_RETURN && client && client->connected)
+            client->setReady(!(client->ready & (1u << client->seat)));
         return;
     }
     if (k == SDLK_ESCAPE) {
@@ -220,6 +242,10 @@ void App::key(SDL_Keycode k) {
     if (panel != Panel::None)
         return;
     if (mode == Mode::Title) {
+        if (k == SDLK_M) {
+            multiplayer();
+            return;
+        }
         if (k == SDLK_RETURN) {
             if (canResume)
                 load(false);
@@ -467,7 +493,9 @@ void App::frame(float dt, const string& shot) {
             toolbar();
         }
     }
-    if (panel != Panel::None)
+    if (panel == Panel::Online)
+        onlinePanel();
+    else if (panel != Panel::None)
         overlay();
     if (noticeUntil != 0 && panel == Panel::None && !hidden) {
         float len = ui.width(Body, notice) + 32;
