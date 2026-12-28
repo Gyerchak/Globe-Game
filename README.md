@@ -27,11 +27,15 @@ See the [campaign rules](src/game/RULES.md) for costs, defenses, contracts, trad
 
 Press **M** at the title screen, choose your LAN or private-network address and select **Host new game**. Share **Copy invite** privately. Friends use **Paste invite and join**. Choose powers and mark ready after everyone joins.
 
-The separate `GlobeServer` executable runs headlessly. See [hosting, reconnects and turn rules](docs/multiplayer.md) and the [original design checklist](docs/design-audit.md).
+Since v0.4, Android and iOS also include the same private-room multiplayer client as desktop. For mobile play, prefer the dedicated server so phone suspension does not interrupt the room. The separate `GlobeServer` executable runs headlessly. See [hosting, reconnects and turn rules](docs/multiplayer.md) and the [original design checklist](docs/design-audit.md).
 
 ![Copenhagen selected after the first year](docs/campaign.png)
 
 ## Explore Earth
+
+Press **G** three times in Explore Earth for **Seafloor**. The map uses the GEBCO 2024 grid averaged to five arc minutes. Hover or tap to see signed elevation in meters. Blue contours and shading are a game visualization, unsuitable for navigation.
+
+![Atlantic seafloor](docs/seafloor.png)
 
 Use **Explore Earth** for a free camera without turns. **World** resets to a view that includes both Sweden and South Africa. Press **L** once for geographic lines and the 32K survey grid, twice for the old hex province IDs. Zoom in until individual cells become visible. The campaign uses 99 strategic port regions. The finer legacy hexes are for geographic inspection.
 
@@ -59,8 +63,8 @@ Use **Explore Earth** for a free camera without turns. **World** resets to a vie
 | Windows x64 | Inno Setup installer |
 | Linux x86-64 | AppImage, portable tarball, Arch, DEB, RPM and offline container |
 | macOS Apple Silicon | DMG, ad hoc signed and not notarized |
-| Android ARM64 | Offline test APK. A new debug signature may require a reinstall |
-| iOS ARM64 | Offline unsigned IPA. Sign before installation |
+| Android ARM64 | Test APK. A new debug signature may require a reinstall |
+| iOS ARM64 | Unsigned IPA. Sign before installation |
 
 The Linux helper verifies its downloads. Run `bash globe-linux.sh portable` for a per-user installation. Native package options are `arch`, `ubuntu`, `debian` and `fedora`. The container helper accepts the downloaded container archive and `client` or `server`. Keep your saves when upgrading.
 
@@ -76,7 +80,7 @@ make test
 ./Globe --size 1920 1080 --benchmark 2400
 ```
 
-Make builds `Globe`, `.obj/`, `.shaders/` and a 139 MiB map cache at `.data/earth.map`. Keep the executable, `.data/`, `.shaders/` and optional local detail file together. If the cache is missing, run `make`. Use `make -B -j5` to replace a damaged cache or switch compilers. The Linux and Windows clients use Vulkan. Apple devices use Metal.
+Make builds `Globe`, `.obj/`, `.shaders/` and a 157 MiB map cache at `.data/earth.map`. Keep the executable, `.data/`, `.shaders/` and optional local detail file together. If the cache is missing, run `make`. Use `make -B -j5` to replace a damaged cache or switch compilers. Linux, Windows and Android use Vulkan. Apple devices use Metal.
 
 ## Display performance
 

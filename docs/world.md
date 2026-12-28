@@ -25,7 +25,7 @@ Your treasury receives two gold plus a third of trade volume rounded down each m
 
 Use the mouse or touch to select a cell. Right drag or drag a finger to rotate, then scroll or pinch to zoom. **Orbit** returns to the global view. **Go home** centers the capital. **L** toggles the hex grid, **G** changes layers, and number keys **1–7** issue the orders shown on the left. **Almanac** opens the guide, save and exit controls.
 
-**Save world** or **F5** writes a separate `saves/world.sav` journal. Returning to the title screen saves changed worlds. **Resume world** reloads your last sandbox paused. Starting and saving a new world replaces that slot. Keep the same game version when exchanging saves. The journal recreates the planet from its seed, settings, time and orders.
+**Save world** or **F5** writes a separate `saves/world.sav` journal. Successful orders create a checkpoint. While time runs, the game also checkpoints at 30-second intervals. Returning to the title screen saves changed worlds. If saving fails, the game stays in the paused simulation. **Resume world** reloads your last sandbox paused. Starting and saving a new world replaces that slot. Keep the same game version when exchanging saves. The journal recreates the planet from its seed, settings, time and orders.
 
 ## Reading the map
 

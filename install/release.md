@@ -1,12 +1,11 @@
-Globe 0.3.0 · Terrain and statecraft
+Globe 0.4.0 · Oceans and connected play
 
-- Open **World sandbox → Edit terrain** to sculpt a globe, undo and redo strokes, exchange PGM maps and generate a new society.
-- Recruit an army, plan a march, fund three inventions and negotiate a pact, war, peace or annexation. Open **Countries** to compare twelve realms and visit their capitals.
-- Sandbox saves include custom terrain and orders. Version 0.2 worlds still load.
-- The separate Age of Sail campaign supports solo play and private 2–6 player desktop matches.
+- **Seafloor** maps real ocean relief using a reduced [GEBCO 2024 grid](https://doi.org/10.5285/1c44ce99-0a0d-5f4f-e063-7086abc0ea0f). In Explore Earth, press G three times or cycle the map button. Point at the globe to see the signed elevation. For gameplay only, never for navigation.
+- Android and iOS now include the same private-room multiplayer protocol as desktop. Host Age of Sail for 2–6 people. The world simulation and terrain editor remain solo.
+- The sandbox checkpoints after orders and during play. A failed save keeps the simulation open. Mobile controls use the safe display area.
 
-Windows x64 and Linux x86-64 use Vulkan. The Apple Silicon DMG is ad hoc signed without notarization. Android ARM64 test APK and unsigned iOS ARM64 are offline editions. Sign the IPA before installation. Android test signatures may change between releases.
+Windows and Linux x86-64 use Vulkan. The Apple Silicon DMG is ad hoc signed without notarization. The Android ARM64 test APK may need a reinstall when the test signing key changes. Back up saves first. The unsigned ARM64 IPA requires signing before installation.
 
-[World guide](https://github.com/Gyerchak/Globe-Game/blob/v0.3.0/docs/world.md) · [Hosting](https://github.com/Gyerchak/Globe-Game/blob/v0.3.0/docs/multiplayer.md) · [Earth credits](https://github.com/Gyerchak/Globe-Game/blob/v0.3.0/NOTICE.md)
+[World guide](https://github.com/Gyerchak/Globe-Game/blob/v0.4.0/docs/world.md) · [Hosting](https://github.com/Gyerchak/Globe-Game/blob/v0.4.0/docs/multiplayer.md) · [Data and licenses](https://github.com/Gyerchak/Globe-Game/blob/v0.4.0/NOTICE.md)
 
-Use SHA256SUMS to verify the packages. The development branch is rebuild-vulkan.
+Check SHA256SUMS before installing. Development takes place on rebuild-vulkan.

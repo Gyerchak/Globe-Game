@@ -10,7 +10,7 @@ permissions:
   actions: read
 jobs:
   data:
-    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[build]') || startsWith(github.event.head_commit.message, 'Release v')
+    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[build]')
     runs-on: ubuntu-24.04
     container: ubuntu:24.04
     outputs:
@@ -144,9 +144,12 @@ jobs:
           bash install/linux/helper.sh "$VERSION" release
           bash install/verify.sh "$VERSION" release
       - name: Publish after all uploads finish
-        if: github.ref_type == 'tag' || startsWith(github.event.head_commit.message, 'Release v')
+        if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v$VERSION" --target "$GITHUB_SHA" --draft --title "Globe $VERSION" --notes-file install/release.md release/*
-          gh release edit "v$VERSION" --draft=false --latest
+          tag="v$VERSION"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq .object.sha)" = "$GITHUB_SHA"
+          gh release create "$tag" --verify-tag --draft --title "Globe $VERSION" --notes-file install/release.md release/*
+          gh release edit "$tag" --draft=false --latest
+          test "$(gh release view "$tag" --json assets --jq '[.assets[] | select(.state=="uploaded" and .size>0)] | length')" = 13

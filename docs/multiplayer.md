@@ -1,6 +1,6 @@
 # Hosted multiplayer
 
-A private campaign supports **2–6 people**. The host can run the game or run a dedicated Linux process without a display, map files or GPU. Each room uses one TCP port. Use the same game build for every participant.
+A private campaign supports **2–6 people**. The host can run the game or run a dedicated Linux process without a display, map files or GPU. Each room uses one TCP port. Android and iOS join the same rooms starting with v0.4. Allow local network access when prompted. Keep mobile clients in the foreground or rejoin with their original profile. Use the same game build for every participant.
 
 ## Host from the game
 
