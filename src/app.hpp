@@ -1,6 +1,7 @@
 #pragma once
 #include "render/gpu.hpp"
 #include "sandbox.hpp"
+#include "editor.hpp"
 #include "net/online.hpp"
 #include <functional>
 #include <string>
@@ -58,6 +59,15 @@ class App {
     bool useEarth = true, canRestore = false;
     void createWorld(bool resume = false);
     void showSetup();
+    std::unique_ptr<Editor> editor;
+    bool painting = false, brushDirty = false;
+    void openEditor();
+    void editorUI();
+    void paintAt(vec2 pos);
+    int cellAt(vec2 ll) const;
+    void buildMap();
+    void strategyUI();
+    void command(Strategy::Command order);
     void inspectWorld();
     void worldDialog();
     void saveWorld();

@@ -72,7 +72,7 @@ void App::place(int id) {
     cam.altitude = cam.target = .59f;
     wheelAnchor.reset();
 }
-void App::selectCell(vec2 ll, bool center) {
+int App::cellAt(vec2 ll) const {
     float x = (ll.x / 360 + .5f) * Planet::w, y = (.5f - ll.y / 180) * Planet::h;
     int id = 0;
     float best = 10;
@@ -87,6 +87,10 @@ void App::selectCell(vec2 ll, bool center) {
             id = Planet::index(col, row);
         }
     }
+    return id;
+}
+void App::selectCell(vec2 ll, bool center) {
+    int id = cellAt(ll);
     if (center)
         place(id);
     else
@@ -130,11 +134,19 @@ void App::worldDialog() {
     if (setup) {
         ui.text(Small, {l, y + 117}, "CHOOSE THE TERRAIN", gold, 0, 1.8);
         button(
-            {l, y + 140, 331, 44}, "Earth", [this] { useEarth = true; },
+            {l, y + 140, 188, 44}, "Earth", [this] { useEarth = true; },
             "Start from the recovered Earth elevation atlas", useEarth);
         button(
-            {l + 343, y + 140, 331, 44}, "Generate planet", [this] { useEarth = false; },
+            {l + 199, y + 140, 249, 44}, "Generate planet", [this] { useEarth = false; },
             "Shape a new planet with moving tectonic plates", !useEarth);
+        button(
+            {l + 459, y + 140, 215, 44}, "Edit terrain",
+            [this] {
+                createWorld();
+                if (sim)
+                    openEditor();
+            },
+            "Paint the selected world before founding countries");
         ui.text(Body, {l, y + 215},
                 useEarth
                     ? "Earth relief with newly generated societies. The planet controls apply to new terrain."
@@ -178,13 +190,13 @@ void App::worldDialog() {
                        p.centers.size()),
                 gold, 0, 1.5);
         const string_view lines[] = {
-            "Select a cell and use an order. Capital returns to your seat of government.",
+            "Select a hex to develop it. Use Go home to return to the capital.",
             "Settle an unclaimed province or claim land along your border. Farms support growth.",
             "Build a road from a town to link it to another town. Schools spread knowledge.",
             "Markets increase trade. Income arrives at the start of each month.",
             "Space starts or pauses time. The speed buttons change how quickly days pass.",
             "Drag to rotate and pinch or scroll to zoom. Select a tile and press Locate to focus.",
-            "On desktop, 1-7 issue orders, G changes layers and L shows the survey grid."};
+            "Select foreign land to trade or fight. Armies, diplomacy and study advance monthly."};
         for (int i = 0; i < 7; i++)
             ui.text(Body, {l, y + 157 + 31.f * i}, lines[i], paper, 0, 0, 670);
         ui.rect({l, y + 375, 674, 1}, lineColor);
@@ -193,13 +205,16 @@ void App::worldDialog() {
                 paper);
         ui.text(Body, {l, y + 467},
                 "This is an open simulation. Closing this menu resumes the previous clock speed.", dim);
-        button({l, y + 533, 202, 48}, "Save world", [this] {
+        button({l, y + 533, 157, 48}, "Save world", [this] {
             saveWorld();
             panel = Panel::None;
         });
         button(
-            {l + 216, y + 533, 210, 48}, "Main menu", [this] { home(); }, "Autosave this world and return");
-        button({l + 440, y + 533, 234, 48}, "Resume", [this] { panel = Panel::None; }, {}, true);
+            {l + 349, y + 533, 153, 48}, "Main menu", [this] { home(); }, "Autosave this world and return");
+        button(
+            {l + 169, y + 533, 169, 48}, "Edit terrain", [this] { openEditor(); },
+            "Work on a copy of the current terrain");
+        button({l + 514, y + 533, 160, 48}, "Resume", [this] { panel = Panel::None; }, {}, true);
     }
 }
 void App::inspectWorld() {
@@ -345,6 +360,7 @@ void App::inspectWorld() {
             : p.ticks >= Sandbox::limit ? "CENTURY ENDED"
                                         : format("{} migrants this month", p.migrants),
             sea);
+    strategyUI();
     float bar = width * .5f - 322;
     panelBox({bar - 7, height - 74, 658, 55});
     for (int i = 0; i < 5; i++)
@@ -366,9 +382,7 @@ void App::inspectWorld() {
     button({width - 153, height - 70, 133, 42}, "Next day", [this] {
         auto& worldSim = sim->planet;
         if (worldSim.ticks < Sandbox::limit) {
-            worldSim.advance(Planet::day);
-            sim->measure();
-            sim->dirty = sim->changed = true;
+            sim->step(Planet::day);
         }
     });
 }

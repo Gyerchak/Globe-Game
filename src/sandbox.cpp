@@ -26,9 +26,10 @@ std::vector<uint8_t> heights() {
     return result;
 }
 } // namespace
-Sandbox::Sandbox(bool real, uint32_t seed, int level, int age, int core, int radius)
-    : earth(real),
-      planet(seed, real ? 0 : level, real ? heights() : std::vector<uint8_t>{}, age, core, radius),
+Sandbox::Sandbox(bool real, uint32_t seed, int level, int age, int core, int radius,
+                 std::vector<uint8_t> terrain)
+    : earth(real), original(std::move(terrain)),
+      planet(seed, real ? 0 : level, real ? heights() : original, age, core, radius),
       pixels(Planet::size * 4) {
     if (planet.countries.empty())
         throw std::runtime_error("No habitable region. Try a lower sea level.");
@@ -63,11 +64,46 @@ std::string Sandbox::apply(Planet::Action a) {
         return "Order limit reached";
     auto result = planet.act(a, selected);
     if (result.empty()) {
-        moves.push_back({planet.ticks, selected, a});
+        moves.push_back({planet.ticks, selected, int(a)});
         dirty = changed = true;
         measure();
     }
     return result;
+}
+std::string Sandbox::command(Strategy::Command order) {
+    if (planet.ticks >= limit || moves.size() >= 20000)
+        return "Order limit reached";
+    auto message = strategy.act(planet, order, selected);
+    if (message.empty()) {
+        moves.push_back({planet.ticks, selected, 8 + int(order)});
+        dirty = changed = true;
+        measure();
+    }
+    return message;
+}
+void Sandbox::step(uint64_t ticks) {
+    if (!ticks || planet.ticks >= limit)
+        return;
+    const auto start = planet.ticks;
+    auto finish = start + std::min(ticks, limit - start);
+    if (!strategy.active)
+        planet.advance(finish - start);
+    else
+        while (planet.ticks < finish) {
+            auto delta = std::min(finish - planet.ticks, Planet::month - planet.ticks % Planet::month);
+            planet.advance(delta);
+            if (planet.ticks % Planet::month == 0)
+                strategy.month(planet);
+        }
+    changed = true;
+    if (planet.ticks / Planet::month != start / Planet::month) {
+        measure();
+        dirty = true;
+    }
+    if (layer == 2 && planet.ticks / Planet::day != start / Planet::day)
+        dirty = true;
+    if (planet.ticks >= limit)
+        planet.speed = 15;
 }
 void Sandbox::update(float seconds) {
     uint64_t then = planet.ticks;
@@ -80,25 +116,21 @@ void Sandbox::update(float seconds) {
     milliseconds += std::clamp(seconds, 0.f, .1f) * 1000;
     int dt = int(milliseconds);
     milliseconds -= dt;
-    planet.update(dt);
-    if (planet.ticks != then) {
-        changed = true;
-        if (planet.ticks / Planet::year != then / Planet::year)
-            measure();
-        if (planet.ticks / Planet::month != then / Planet::month ||
-            (layer == 2 && planet.ticks / Planet::day != then / Planet::day))
-            dirty = true;
-    }
-    if (planet.ticks >= limit)
-        planet.speed = 15;
+    step(planet.elapsedTicks(dt));
 }
 bool Sandbox::save(const std::filesystem::path& path) const {
     auto tmp = path;
     tmp += ".tmp";
-    std::ofstream out(tmp);
-    out << "GLOBE-WORLD-1 " << earth << ' ' << planet.seed << ' ' << planet.seaLevel << ' ' << planet.age
-        << ' ' << planet.core << ' ' << planet.radius << ' ' << planet.ticks << ' ' << selected << ' ' << rate
-        << ' ' << layer << ' ' << moves.size() << '\n';
+    std::ofstream out(tmp, std::ios::binary);
+    out << "GLOBE-WORLD-2 "
+        << (earth              ? 1
+            : original.empty() ? 0
+                               : 2)
+        << ' ' << planet.seed << ' ' << planet.seaLevel << ' ' << planet.age << ' ' << planet.core << ' '
+        << planet.radius << ' ' << planet.ticks << ' ' << selected << ' ' << rate << ' ' << layer << ' '
+        << moves.size() << '\n';
+    if (!original.empty())
+        out.write(reinterpret_cast<const char*>(original.data()), original.size());
     for (auto m : moves)
         out << m.time << ' ' << m.id << ' ' << int(m.action) << '\n';
     out << "END\n";
@@ -110,33 +142,41 @@ bool Sandbox::save(const std::filesystem::path& path) const {
     return !ec;
 }
 std::unique_ptr<Sandbox> Sandbox::restore(const std::filesystem::path& path) {
-    std::ifstream in(path);
+    std::ifstream in(path, std::ios::binary);
     std::string version;
-    bool real;
+    int kind;
     uint32_t seed;
     uint64_t end;
     int level, cell, speed, mode, count, age, core, radius;
-    if (!(in >> version >> real >> seed >> level >> age >> core >> radius >> end >> cell >> speed >> mode >>
+    if (!(in >> version >> kind >> seed >> level >> age >> core >> radius >> end >> cell >> speed >> mode >>
           count) ||
-        version != "GLOBE-WORLD-1" || end > limit + Planet::month || count < 0 || count > 20000 || cell < 0 ||
-        cell >= Planet::size || speed < 0 || speed > 14 || mode < 0 || mode > 4)
+        (version != "GLOBE-WORLD-1" && version != "GLOBE-WORLD-2") || kind < 0 || kind > 2 ||
+        end > limit + Planet::month || count < 0 || count > 20000 || cell < 0 || cell >= Planet::size ||
+        speed < 0 || speed > 14 || mode < 0 || mode > 4)
         throw std::runtime_error("Invalid sandbox file");
-    auto next = std::make_unique<Sandbox>(real, seed, level, age, core, radius);
+    std::vector<uint8_t> terrain;
+    if (kind == 2) {
+        terrain.resize(Planet::size);
+        if (version != "GLOBE-WORLD-2" || in.get() != '\n' ||
+            !in.read(reinterpret_cast<char*>(terrain.data()), terrain.size()))
+            throw std::runtime_error("Missing edited terrain");
+    }
+    auto next = std::make_unique<Sandbox>(kind == 1, seed, level, age, core, radius, std::move(terrain));
     auto& p = next->planet;
     for (int i = 0; i < count; i++) {
         uint64_t t;
         int id, a;
         if (!(in >> t >> id >> a) || t < p.ticks || t > end || id < 0 || id >= Planet::size || a < 0 ||
-            a > int(Planet::Action::Capital))
+            (a == 7 || a > 15 || (a >= 8 && version == "GLOBE-WORLD-1")))
             throw std::runtime_error("Invalid sandbox order");
-        p.advance(t - p.ticks);
+        next->step(t - p.ticks);
         next->select(id);
-        if (!next->apply(Planet::Action(a)).empty())
+        if (!(a < 8 ? next->apply(Planet::Action(a)) : next->command(Strategy::Command(a - 8))).empty())
             throw std::runtime_error("World replay differs from saved game");
     }
     if (!(in >> version) || version != "END")
         throw std::runtime_error("Incomplete world save");
-    p.advance(end - p.ticks);
+    next->step(end - p.ticks);
     next->measure();
     next->rate = speed;
     next->layer = mode;

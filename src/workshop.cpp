@@ -1,0 +1,228 @@
+#include "app.hpp"
+#include "world_map.hpp"
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <format>
+
+namespace globe {
+using std::format;
+using std::string;
+namespace {
+vec3 position(int id) {
+    auto row = id / Planet::w;
+    return normal((id % Planet::w + .5f + .5f * (row & 1)) * 360 / Planet::w - 180,
+                  90 - (row + .5f) * 180 / Planet::h);
+}
+constexpr string_view advice[] = {"Recruit up to 24 people at your town",
+                                  "Improve battle strength by 8 per training level",
+                                  "Select a land destination. Roads speed movement.",
+                                  "Schools and knowledge speed up research",
+                                  "Share trade and knowledge with a foreign country",
+                                  "Declare war on the selected country",
+                                  "Settle for gold based on the war score",
+                                  "Take an occupied province instead of gold"};
+} // namespace
+void App::openEditor() {
+    if (!sim)
+        return;
+    sim->planet.speed = 15;
+    editor = std::make_unique<Editor>(sim->planet);
+    if (!sim->original.empty())
+        editor->heights = sim->original;
+    brushDirty = true;
+    painting = hidden = false;
+    panel = Panel::None;
+    world();
+}
+void App::paintAt(vec2 pos) {
+    if (std::ranges::any_of(spots, [&](auto& s) { return s.box.has(pos); }))
+        return;
+    if (auto p = cam.pick(pos))
+        brushDirty |= editor->paint(cellAt(coords(*p)));
+}
+void App::buildMap() {
+    try {
+        auto& p = sim->planet;
+        auto candidate = std::make_unique<Sandbox>(false, p.seed, editor->seaLevel, p.age, p.core, p.radius,
+                                                   editor->heights);
+        sim = std::move(candidate);
+        editor.reset();
+        painting = false;
+        grid = 0;
+        place(sim->selected);
+        message("New societies founded on your terrain");
+    } catch (const std::exception& e) {
+        message(e.what());
+    }
+}
+void App::editorUI() {
+    auto& e = *editor;
+    panelBox({0, 0, width, 67}, false);
+    ui.compass({39, 34}, 27, gold, cam.roll);
+    ui.text(Heading, {81, 31}, "Map editor");
+    ui.text(Mono, {275, 34},
+            format("512 x 256    /    SEA LEVEL {}    /    SEED {}", e.seaLevel, sim->planet.seed), dim);
+    button(
+        {width - 453, 13, 113, 41}, "Cancel", [this] { key(SDLK_ESCAPE); },
+        "Discard this draft and return to the paused world");
+    button({width - 327, 13, 113, 41}, "Reset view", [this] { world(); });
+    button(
+        {width - 201, 13, 182, 41}, "Build new world", [this] { buildMap(); },
+        "Start a fresh simulation from this terrain. Resets all countries.", true);
+    float x = 19, y = 88;
+    panelBox({x, y, 279, 497});
+    ui.text(Small, {x + 18, y + 24}, "TERRAIN BRUSH", gold, 0, 1.8);
+    constexpr string_view names[] = {"Raise", "Lower", "Sea", "Land", "Hills", "Blend"};
+    constexpr string_view help[] = {"Lift the terrain", "Lower the terrain", "Paint open water",
+                                    "Paint lowlands",   "Raise mountains",   "Smooth local slopes"};
+    for (int i = 0; i < 6; i++)
+        button(
+            {x + 16 + (i % 2) * 127.f, y + 48 + (i / 2) * 49.f, 119, 41}, names[i],
+            [this, i] { editor->brush = Editor::Brush(i); }, help[i], int(e.brush) == i);
+    auto stepper = [&](float top, string_view label, int& field, int step, int min, int max, bool live) {
+        ui.text(Body, {x + 18, top}, label, live ? paper : dim);
+        button(
+            {x + 127, top - 16, 36, 33}, "-", [&field, step, min] { field = std::max(min, field - step); },
+            {}, false, live && field > min);
+        ui.text(Mono, {x + 194, top}, std::to_string(field), live ? gold : dim, .5f);
+        button(
+            {x + 226, top - 16, 36, 33}, "+", [&field, step, max] { field = std::min(max, field + step); },
+            {}, false, live && field < max);
+    };
+    stepper(y + 221, "Radius", e.radius, 1, 0, 48, true);
+    stepper(y + 265, "Strength", e.strength, 4, 1, 64, int(e.brush) < 2);
+    ui.rect({x + 16, y + 298, 247, 1}, lineColor);
+    button(
+        {x + 16, y + 320, 119, 39}, "Undo",
+        [this] {
+            editor->undo();
+            brushDirty = true;
+        },
+        "Ctrl + Z", false, e.canUndo());
+    button(
+        {x + 143, y + 320, 119, 39}, "Redo",
+        [this] {
+            editor->redo();
+            brushDirty = true;
+        },
+        "Ctrl + Y", false, e.canRedo());
+    button(
+        {x + 16, y + 373, 119, 39}, "Load map",
+        [this] {
+            bool ok = editor->load(storage / "saves/terrain.pgm");
+            brushDirty |= ok;
+            message(ok ? "Heightmap restored" : "Expected a 512 x 256 P5 file in saves/terrain.pgm");
+        },
+        "Import saves/terrain.pgm. Undo reverts this change.");
+    button(
+        {x + 143, y + 373, 119, 39}, "Save map",
+        [this] {
+            message(editor->save(storage / "saves/terrain.pgm") ? "Saved terrain.pgm"
+                                                                : "Could not export heightmap");
+        },
+        "Export a PGM heightmap to saves/terrain.pgm");
+    button(
+        {x + 16, y + 428, 246, 43}, "Clear to ocean",
+        [this] {
+            editor->clear();
+            brushDirty = true;
+        },
+        "Undo to restore the previous terrain");
+    float left = width / 2 - 174;
+    panelBox({left, height - 72, 348, 54});
+    button({left + 8, height - 64, 62, 38}, "-", [this] { cam.zoom(.35f); });
+    button({left + 79, height - 64, 91, 38}, grid ? "Grid on" : "Grid off", [this] { grid = !grid; });
+    button({left + 178, height - 64, 91, 38}, "Center", [this] { place(sim->selected); });
+    button({left + 278, height - 64, 62, 38}, "+", [this] { cam.zoom(-.35f); });
+    ui.text(Body, {width / 2, height - 102},
+            "Drag to paint   /   Right drag to rotate   /   Pinch or scroll to zoom", paper, .5f);
+    if (auto n = cam.pick(mouse);
+        n && !std::ranges::any_of(spots, [&](const auto& b) { return b.box.has(mouse); })) {
+        float angle = (e.radius + .5f) * 3.14159265f / Planet::h;
+        vec3 a = glm::normalize(glm::cross(*n, cam.east)), b = glm::cross(*n, a);
+        std::optional<vec2> prev;
+        for (int i = 0; i <= 64; i++) {
+            float t = i * .09817477f;
+            auto next =
+                cam.project(*n * std::cos(angle) + (a * std::cos(t) + b * std::sin(t)) * std::sin(angle));
+            if (prev && next) {
+                ui.line(*prev, *next, alpha(ink, 185), 3);
+                ui.line(*prev, *next, paper, 1.3);
+            }
+            prev = next;
+        }
+    }
+}
+void App::command(Strategy::Command order) {
+    auto error = sim->command(order);
+    if (error.empty()) {
+        message(sim->strategy.event);
+        sound(true);
+    } else
+        message(error);
+}
+void App::strategyUI() {
+    auto& p = sim->planet;
+    auto& gameState = sim->strategy;
+    auto force = [&](const Strategy::Army& army, Color c) {
+        if (!army.strength || army.cell < 0)
+            return;
+        auto anchor = cam.project(position(army.cell));
+        auto prev = anchor;
+        for (int cell : army.path) {
+            auto next = cam.project(position(cell));
+            if (next && prev) {
+                ui.line(*prev, *next, ink, 3);
+                ui.line(*prev, *next, c, 1.7);
+            }
+            prev = next;
+        }
+        if (!anchor || anchor->x < 308 || anchor->x > width - 250 || anchor->y < 114 ||
+            anchor->y >= height - 112)
+            return;
+        auto origin = *anchor + vec2(13, -36);
+        ui.line(*anchor, origin + vec2(0, 22), ink, 4);
+        ui.line(*anchor, origin + vec2(0, 22), c, 2);
+        ui.rect({origin.x, origin.y, 53, 24}, ink);
+        ui.stroke({origin.x, origin.y, 53, 24}, c);
+        ui.diamond(origin + vec2(10, 12), 4, c);
+        ui.text(Small, origin + vec2(32, 12), std::to_string(army.strength), c, .5);
+    };
+    force(gameState.army, sea);
+    force(gameState.rival, rgb(0xff8664));
+    float l = width - 245, top = 270;
+    panelBox({l, top, 227, 362});
+    ui.text(Small, {l + 14, top + 22}, "STATE ORDERS", gold, 0, 1.35);
+    if (gameState.army.strength)
+        button({l + 151, top + 9, 62, 26}, "Locate", [this] { place(sim->strategy.army.cell); });
+    ui.text(Body, {l + 14, top + 54},
+            format("Army  {}    /    Training  {}", gameState.army.strength, gameState.army.training), paper,
+            0, 0, 200);
+    ui.text(Body, {l + 14, top + 79},
+            format("{}    {}%", gameState.invention(), gameState.inventions == 3 ? 100 : gameState.research),
+            dim, 0, 0, 201);
+    ui.rect({l + 14, top + 96, 199, 4}, lineColor);
+    ui.rect({l + 14, top + 96, 199.f * (gameState.inventions == 3 ? 100 : gameState.research) / 100, 4}, sea);
+    for (int i = 0; i < 8; i++) {
+        auto id = Strategy::Command(i);
+        auto reason = gameState.reason(p, id, sim->selected);
+        int cost = gameState.cost(id);
+        auto label = i == 4 && gameState.pact >= 0 ? string("End pact") : string(Strategy::name(id));
+        if (cost > 0)
+            label += format(" {}g", cost);
+        button(
+            {l + 12 + (i % 2) * 104.f, top + 114 + 42.f * (i / 2), 99, 36}, label,
+            [this, id] { command(id); }, reason.empty() ? advice[i] : string_view(reason), false,
+            reason.empty() && p.ticks < Sandbox::limit);
+    }
+    auto synopsis = gameState.enemy >= 0
+                        ? format("War with {}   {:+}", p.countries[gameState.enemy].name, gameState.score)
+                    : gameState.truce     ? format("Truce   {} months", gameState.truce)
+                    : gameState.pact >= 0 ? "Pact with " + p.countries[gameState.pact].name
+                                          : "At peace";
+    ui.text(Body, {l + 14, top + 304}, synopsis, gameState.enemy >= 0 ? gold : sea, 0, 0, 198);
+    ui.text(Small, {l + 14, top + 333},
+            gameState.event.empty() ? "Select a realm to negotiate" : gameState.event, dim, 0, 0, 198);
+}
+} // namespace globe

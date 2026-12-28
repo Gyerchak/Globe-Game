@@ -59,6 +59,8 @@ struct Planet {
     static int index(int x, int y);
     Date date() const;
     void advance(std::uint64_t ticks);
+    void totals();
+    std::uint64_t elapsedTicks(int elapsedMs);
     bool update(int elapsedMs);
     std::string act(Action action, int cell, int country = 0);
 
@@ -75,7 +77,7 @@ struct Planet {
     void found();
     void weather();
     void economy();
-    void totals();
+
     bool connect(int origin);
     void claim(int center, int country);
 };

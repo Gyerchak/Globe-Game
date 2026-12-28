@@ -94,7 +94,7 @@ void App::world() {
     if (sim) {
         int id = sim->planet.countries[0].capital;
         cam.lon = (id % Planet::w + .5f) * 360 / Planet::w - 180;
-        cam.lat = 90 - (id / Planet::w + .5f) * 180 / Planet::h;
+        cam.lat = std::clamp(90 - (id / Planet::w + .5f) * 180 / Planet::h, -35.f, 35.f);
         cam.altitude = cam.target = 2.57f;
     }
     wheelAnchor.reset();
@@ -102,6 +102,7 @@ void App::world() {
 void App::home() {
     if (sim && sim->changed && !quiet)
         saveWorld();
+    editor.reset();
     sim.reset();
     leaveRoom();
     mode = Mode::Title;
@@ -225,7 +226,34 @@ void App::key(SDL_Keycode k) {
             createWorld();
         return;
     }
+    if (editor) {
+        if (k == SDLK_ESCAPE) {
+            editor.reset();
+            sim->dirty = true;
+            painting = false;
+            return;
+        }
+        if (k == SDLK_Z && (SDL_GetModState() & SDL_KMOD_CTRL)) {
+            editor->undo();
+            brushDirty = true;
+        }
+        if (k == SDLK_Y && (SDL_GetModState() & SDL_KMOD_CTRL)) {
+            editor->redo();
+            brushDirty = true;
+        }
+        if (k == SDLK_R)
+            world();
+        if (k == SDLK_L)
+            grid = !grid;
+        if (k >= SDLK_1 && k <= SDLK_6)
+            editor->brush = Editor::Brush(k - SDLK_1);
+        return;
+    }
     if (sim) {
+        if (k == SDLK_E && (SDL_GetModState() & SDL_KMOD_CTRL)) {
+            openEditor();
+            return;
+        }
         if (k == SDLK_ESCAPE || k == SDLK_H) {
             if (hidden)
                 hidden = false;
@@ -352,6 +380,10 @@ void App::click(int count) {
         }
     if (panel != Panel::None || mode == Mode::Title)
         return;
+    if (editor) {
+        paintAt(mouse);
+        return;
+    }
     if (mode == Mode::Campaign && !hidden) {
         for (auto it = markers.rbegin(); it != markers.rend(); ++it)
             if (it->first.has(mouse)) {
@@ -389,6 +421,10 @@ void App::touch(const SDL_TouchFingerEvent& e) {
             dragged = false;
             mouse = p;
         } else if (!b.down) {
+            if (editor && painting) {
+                editor->end();
+                painting = false;
+            }
             b = {e.fingerID, p, p, true};
             dragged = true;
         }
@@ -398,6 +434,10 @@ void App::touch(const SDL_TouchFingerEvent& e) {
     if (!f.down || f.id != e.fingerID)
         return;
     if (e.type != SDL_EVENT_FINGER_MOTION) {
+        if (editor && painting) {
+            editor->end();
+            painting = false;
+        }
         bool tap = !dragged && e.type == SDL_EVENT_FINGER_UP && glm::distance(p, f.start) < 10;
         f.down = false;
         if (!a.down && b.down) {
@@ -418,6 +458,16 @@ void App::touch(const SDL_TouchFingerEvent& e) {
     if (!dragged || mode == Mode::Title || panel != Panel::None)
         return;
     mouse = {-100, -100};
+    if (editor && !b.down && !std::ranges::any_of(spots, [&](auto& spot) { return spot.box.has(a.start); })) {
+        if (!painting) {
+            editor->begin();
+            painting = true;
+            paintAt(a.start);
+        }
+        mouse = p;
+        paintAt(p);
+        return;
+    }
     if (b.down) {
         float span = glm::distance(a.at, b.at);
         if (span > 8 && oldSpan > 8) {
@@ -444,17 +494,37 @@ void App::event(const SDL_Event& e) {
             key(e.key.key);
         break;
     case SDL_EVENT_WINDOW_MOUSE_LEAVE:
+        if (editor && painting) {
+            editor->end();
+            painting = false;
+        }
         mouse = {-100, -100};
         break;
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
         mouse = vec2(e.button.x, e.button.y) / scale;
-        if (e.button.button == SDL_BUTTON_LEFT)
+        if (e.button.button == SDL_BUTTON_LEFT) {
+            if (editor && cam.pick(mouse) &&
+                !std::ranges::any_of(spots, [&](auto& spot) { return spot.box.has(mouse); })) {
+                editor->begin();
+                painting = true;
+            }
             click(e.button.clicks);
+        }
+        break;
+    case SDL_EVENT_MOUSE_BUTTON_UP:
+        if (editor && painting && e.button.button == SDL_BUTTON_LEFT) {
+            editor->end();
+            painting = false;
+        }
         break;
     case SDL_EVENT_MOUSE_MOTION: {
         mouse = vec2(e.motion.x, e.motion.y) / scale;
         if (panel != Panel::None || mode == Mode::Title)
             break;
+        if (editor && painting && (e.motion.state & SDL_BUTTON_LMASK)) {
+            paintAt(mouse);
+            break;
+        }
         vec2 d = vec2(e.motion.xrel, e.motion.yrel) / scale;
         bool right = e.motion.state & SDL_BUTTON_RMASK;
         if ((e.motion.state & SDL_BUTTON_MMASK) || (right && (SDL_GetModState() & SDL_KMOD_SHIFT)))
@@ -502,13 +572,14 @@ void App::move(float dt) {
         vec2 d =
             vec2(keys[SDL_SCANCODE_D] - keys[SDL_SCANCODE_A], keys[SDL_SCANCODE_W] - keys[SDL_SCANCODE_S]) *
             (dt * speed * .48f);
-        if (SDL_GetModState() & SDL_KMOD_CTRL)
+        if (SDL_GetModState() & SDL_KMOD_CTRL) {
             cam.pan -= vec2(d.x, -d.y);
-        else
+        } else
             cam.rotate(d * height);
         cam.roll += dt * speed * (keys[SDL_SCANCODE_Q] - keys[SDL_SCANCODE_E]);
         cam.pan = glm::clamp(cam.pan, vec2(-.43f), vec2(.43f));
-        cam.zoom((keys[SDL_SCANCODE_X] - keys[SDL_SCANCODE_Z]) * dt * speed * .84f);
+        if (!editor || !(SDL_GetModState() & SDL_KMOD_CTRL))
+            cam.zoom((keys[SDL_SCANCODE_X] - keys[SDL_SCANCODE_Z]) * dt * speed * .84f);
     }
     // Preserve the geographic point under the wheel while a zoom settles.
     if (wheelAnchor && cam.altitude != cam.target) {
@@ -569,7 +640,13 @@ void App::frame(float dt, const string& shot) {
     else if (mode == Mode::Campaign && !hidden)
         middle += vec2(57, 2);
     cam.frame(middle, height);
-    if (sim) {
+    if (editor) {
+        if (brushDirty) {
+            editor->preview(sim->pixels);
+            gpu.putMap(sim->pixels);
+            brushDirty = false;
+        }
+    } else if (sim) {
         if (panel == Panel::None)
             sim->update(dt);
         if (sim->dirty) {
@@ -581,7 +658,7 @@ void App::frame(float dt, const string& shot) {
     Scene scene{};
     scene.screen = {width, height, 0, 0};
     scene.lens = {cam.center, cam.focal, cam.altitude};
-    scene.display = {sim ? 3 : layer, grid, relief, sim ? sim->layer + (sim->earth ? 8 : 0) : 0};
+    scene.display = {sim ? 3 : layer, grid, relief, sim && !editor ? sim->layer + (sim->earth ? 8 : 0) : 0};
     scene.east = {cam.east, 0};
     scene.north = {cam.north, 0};
     scene.outward = {cam.out, 0};
@@ -606,7 +683,9 @@ void App::frame(float dt, const string& shot) {
     spots.clear();
     markers.clear();
     hint.clear();
-    if (!hidden && sim)
+    if (editor)
+        editorUI();
+    else if (!hidden && sim)
         inspectWorld();
     else if (!hidden) {
         if (mode != Mode::Atlas)

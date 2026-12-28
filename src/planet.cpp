@@ -612,13 +612,19 @@ void Planet::advance(std::uint64_t count) {
     if (ticks / day != previous / day)
         weather();
 }
-bool Planet::update(int elapsedMs) {
+std::uint64_t Planet::elapsedTicks(int elapsedMs) {
     static constexpr int rates[]{1, 2, 4, 8, 12, 24, 48, 72, 144, 288, 432, 720, 1440, 2160, 4320};
     if (speed < 0 || speed >= int(std::size(rates)) || elapsedMs <= 0)
         return false;
     auto total = std::uint64_t(elapsedMs) * rates[speed] + remainder;
-    advance(total / 1000);
+
     remainder = int(total % 1000);
-    return total >= 1000;
+    return total / 1000;
+}
+bool Planet::update(int elapsedMs) {
+    auto delta = elapsedTicks(elapsedMs);
+    if (delta)
+        advance(delta);
+    return delta != 0;
 }
 } // namespace globe

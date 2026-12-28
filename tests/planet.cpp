@@ -209,6 +209,13 @@ void play(bool earth) {
         globe::paintWorld(other->planet, layer, other->pixels, id);
         require(game.pixels == other->pixels, "Map changed on load");
     }
+    if (!earth) {
+        std::ofstream(file) << "GLOBE-WORLD-1 0 417 126 60 30 70 " << p.ticks << " " << id << " 9 3 2\n0 "
+                            << id << " 4\n"
+                            << (Planet::month + 9) << " " << id << " 2\nEND\n";
+        auto legacy = globe::Sandbox::restore(file);
+        equal(legacy->planet, p);
+    }
     std::ofstream(file) << "GLOBE-WORLD-1 0 1 126 50 50 50 0 -4567 0 0 0";
     bool rejected = false;
     try {
@@ -235,5 +242,19 @@ int main() {
     imported();
     play(false);
     play(true);
+    std::vector<uint8_t> terrain;
+    for (const auto& item : p.cells)
+        terrain.push_back(uint8_t(item.elevation));
+    globe::Sandbox custom(false, 23, 126, 60, 35, 60, terrain);
+    require(custom.command(globe::Strategy::Command::Recruit).empty(), "Recruit");
+    custom.step(998);
+    require(custom.command(globe::Strategy::Command::Research).empty(), "Research");
+    for (int k = 0; k < 51; k++)
+        custom.step(1491);
+    require(custom.save(".obj/strategy.sav"), "World save");
+    auto restored = globe::Sandbox::restore(".obj/strategy.sav");
+    equal(custom.planet, restored->planet);
+    require(custom.strategy == restored->strategy && custom.original == restored->original,
+            "Custom world replay");
     std::cout << "World simulation, renderer and replay checks passed\n";
 }

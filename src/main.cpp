@@ -13,7 +13,17 @@
 namespace globe {
 using Clock = std::chrono::steady_clock;
 void App::sample(string_view view) {
-    if (view == "create")
+    if (view == "editor" || view == "strategy") {
+        useEarth = false;
+        createWorld();
+        if (view == "editor")
+            openEditor();
+        else {
+            command(Strategy::Command::Recruit);
+            command(Strategy::Command::Research);
+            sim->step(Planet::month * 2);
+        }
+    } else if (view == "create")
         showSetup();
     else if (view == "earth" || view == "planet" || view == "weather" || view == "district") {
         useEarth = view == "earth";
@@ -215,6 +225,19 @@ void App::smoke() {
         key(SDLK_G);
         frame(.016f);
     }
+    command(Strategy::Command::Recruit);
+    require(sim->strategy.army.strength == 24, "recruitment");
+    openEditor();
+    frame(.016f);
+    auto previousHeight = editor->heights;
+    editor->brush = Editor::Brush::Lower;
+    paintAt(cam.center);
+    require(editor->heights != previousHeight && editor->undo() && editor->heights == previousHeight,
+            "edit and undo");
+    require(editor->redo(), "redo");
+    buildMap();
+    require(!editor && sim && !sim->original.empty(), "build custom world");
+    frame(.016f);
     home();
     useEarth = true;
     createWorld();
