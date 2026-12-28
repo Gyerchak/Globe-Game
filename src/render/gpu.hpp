@@ -1,6 +1,7 @@
 #pragma once
 #include "ink.hpp"
-#include "../game/game.hpp"
+#include "geography.hpp"
+#include <iosfwd>
 #include <SDL3/SDL.h>
 #include <future>
 #include <memory>
@@ -12,18 +13,7 @@ struct Scene {
     vec4 display; // map mode, grid, terrain strength, time
     vec4 detail;  // patch center in texels, width, enabled
     vec4 region[128]{}, site[128]{};
-};
-struct Geography {
-    static constexpr int w = 2048, h = 1024;
-    struct Cell {
-        uint8_t port, sea, land, second;
-    };
-    std::vector<Cell> cells;
-    std::vector<uint8_t> land;
-    bool isLand(Hex hex) const { return land[hex.byte()] & hex.bit(); }
-    std::vector<vec3> ports;
-    explicit Geography(const Game& game);
-    Cell at(vec2 lonlat) const;
+    bool operator==(const Scene&) const = default;
 };
 class Gpu {
     SDL_Window* window{};
@@ -31,22 +21,23 @@ class Gpu {
     SDL_GPUTexture *earth{}, *provinces{}, *glyphs{}, *detail{}, *hexes{};
     SDL_GPUGraphicsPipeline *globe{}, *overlay{};
     SDL_GPUSampler *linear{}, *point{};
+    // Cache only when consecutive frames have identical map inputs.
+    Scene previous{};
+    SDL_GPUTexture* background{};
+    bool reusable = false;
     SDL_GPUBuffer* vbo{};
     SDL_GPUTransferBuffer* transfer{};
     SDL_GPUTextureFormat format{};
     Uint32 capacity = 0;
-    struct Tile {
-        int x, y;
-        std::vector<uint8_t> bytes;
-    };
-    std::future<Tile> pending;
-    vec2 patch{-1, -1};
+    SDL_GPUTransferBuffer* surveyTransfer{};
+    std::future<bool> pending;
+    vec2 patch{-1, -1}, requested{};
     SDL_GPUGraphicsPipeline* pipeline(bool ui);
     SDL_GPUTexture* texture(SDL_GPUTextureFormat f, Uint32 w, Uint32 h, bool mips = false,
                             bool target = false);
-    void upload(SDL_GPUTexture* tex, void const* bytes, Uint32 w, Uint32 h, Uint32 bytesPerPixel,
-                bool mips = false);
-    void updateDetail(Scene& scene, const Camera& cam);
+    void upload(SDL_GPUTexture* tex, void const* bytes, Uint32 w, Uint32 h, Uint32 bytesPerPixel);
+    void uploadEarth(std::istream& input);
+    bool updateDetail(Scene& scene, const Camera& cam);
 
   public:
     bool fullDetail = false, vsync = true;

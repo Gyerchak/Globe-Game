@@ -1,4 +1,6 @@
-# Verification on 28 December 2026
+# Initial build verification on 28 December 2026
+
+This report covers `aed774e`. See [the performance update](performance.md) for the latest paired measurements, validation and display defaults.
 
 Tested locally on CachyOS, KDE Wayland and NVIDIA GeForce RTX 3060, driver 620.85.02. SDL 3.4.22 selected the Vulkan driver.
 
@@ -24,4 +26,4 @@ One uncapped run with VSync off, 60 warm-up frames per scene and a GPU idle wait
 | Campaign map with HUD | 0.47 ms | 0.63 ms |
 | Local survey grid | 0.42 ms | 0.55 ms |
 
-Peak process resident memory reported by GNU time was 532,352 KiB for this run. This excludes separate device allocations. Actual results vary with driver, window system and load. Normal play defaults to VSync and a 120 fps cap. No frame-rate comparison to the old executable was made.
+Peak process resident memory reported by GNU time was 532,352 KiB for this run. This excludes separate device allocations. Actual results vary with driver, window system and load. This build defaulted to VSync and a 120 fps cap. No frame-rate comparison to the old executable was made.

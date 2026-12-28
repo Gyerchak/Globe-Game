@@ -54,10 +54,13 @@ class Game {
 
   private:
     std::vector<int> history;
-    int agreements[6][6]{};
+    static constexpr int factionCount = 6;
+    int agreements[factionCount][factionCount]{};
     int route(int faction, int port) const;
+    void routes(int faction, std::vector<int>& levels) const;
+    int contractDue() const;
     int price(int faction, int port, Order id) const;
-    void execute(int faction, int port, Order id);
+    void execute(int faction, int port, Order id, int cost);
     void ai(int faction);
     void finish();
     void note(std::string msg);

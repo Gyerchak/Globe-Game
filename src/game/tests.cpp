@@ -116,6 +116,18 @@ static void contracts() {
     assert(partner.act(1, Order::Pact) && partner.contract(0).ready());
     assert(partner.act(1, Order::Break) && !partner.contract(0).ready());
 }
+static void editedWorld() {
+    Game g;
+    g.links = {{31, 32, 0}, {1, 2, 1}};
+    g.ports[31].owner = 1;
+    g.ports[1].owner = g.human;
+    assert(!g.reachable(2));
+    assert(g.act(-1, Order::Research) && g.reachable(2));
+    g.ports[1].owner = -1;
+    assert(!g.reachable(2));
+    g.endTurn();
+    assert(g.ports[32].owner == 1);
+}
 static void combat() {
     Game g;
     g.ports[1].owner = 1;
@@ -165,6 +177,7 @@ int main(int argc, char** argv) {
         return 2;
     }
     world();
+    editedWorld();
     combat();
     contracts();
     saves(std::filesystem::path(argv[1]) / "campaign-test.sav");

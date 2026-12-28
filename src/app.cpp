@@ -46,7 +46,7 @@ void App::settings(bool write) {
         if (std::ifstream("settings.cfg") >> cap >> sync >> relief >> routes >> labels) {
             relief = std::clamp(relief, 0.f, 6.f);
             if (cap != 60 && cap != 120 && cap != 0)
-                cap = 120;
+                cap = 0;
             if (!sync)
                 gpu.sync(false);
         }
@@ -65,7 +65,7 @@ void App::sound(bool resolve) {
 }
 void App::message(string s) {
     notice = std::move(s);
-    noticeLeft = 3;
+    noticeUntil = SDL_GetTicks() + 3000;
 }
 void App::gridMode() {
     grid = (grid + 1) % 3;
@@ -97,7 +97,7 @@ void App::home() {
     grid = 0;
     layer = 0;
     world();
-    noticeLeft = 0;
+    noticeUntil = 0;
 }
 void App::start() {
     game = Game(choice);
@@ -336,32 +336,41 @@ void App::event(const SDL_Event& e) {
         break;
     }
 }
-bool App::active() const {
-    if (diagnostics || gpu.streaming() || noticeLeft > 0)
-        return true;
-    if (mode == Mode::Title || panel != Panel::None)
-        return false;
-    auto keys = SDL_GetKeyboardState(nullptr);
-    for (auto k : {SDL_SCANCODE_W, SDL_SCANCODE_A, SDL_SCANCODE_S, SDL_SCANCODE_D, SDL_SCANCODE_Q,
-                   SDL_SCANCODE_E, SDL_SCANCODE_Z, SDL_SCANCODE_X})
-        if (keys[k])
-            return true;
-    return cam.altitude != cam.target;
+int App::idleTimeout() const {
+    if (diagnostics || gpu.streaming())
+        return 0;
+    if (mode != Mode::Title && panel == Panel::None) {
+        if (cam.altitude != cam.target)
+            return 0;
+        auto keys = SDL_GetKeyboardState(nullptr);
+        for (auto k : {SDL_SCANCODE_W, SDL_SCANCODE_A, SDL_SCANCODE_S, SDL_SCANCODE_D, SDL_SCANCODE_Q,
+                       SDL_SCANCODE_E, SDL_SCANCODE_Z, SDL_SCANCODE_X})
+            if (keys[k])
+                return 0;
+    }
+    // A notification only changes the image twice, on arrival and expiry.
+    if (!noticeUntil)
+        return -1;
+    auto now = SDL_GetTicks();
+    return noticeUntil > now ? int(noticeUntil - now) : 0;
 }
 void App::move(float dt) {
     if (mode == Mode::Title || panel != Panel::None)
         return;
-    auto keys = SDL_GetKeyboardState(nullptr);
-    float speed = (SDL_GetModState() & SDL_KMOD_SHIFT) ? 3 : 1;
-    vec2 d = vec2(keys[SDL_SCANCODE_D] - keys[SDL_SCANCODE_A], keys[SDL_SCANCODE_W] - keys[SDL_SCANCODE_S]) *
-             (dt * speed * .48f);
-    if (SDL_GetModState() & SDL_KMOD_CTRL)
-        cam.pan -= vec2(d.x, -d.y);
-    else
-        cam.rotate(d * height);
-    cam.roll += dt * speed * (keys[SDL_SCANCODE_Q] - keys[SDL_SCANCODE_E]);
-    cam.pan = glm::clamp(cam.pan, vec2(-.43f), vec2(.43f));
-    cam.zoom((keys[SDL_SCANCODE_X] - keys[SDL_SCANCODE_Z]) * dt * speed * .84f);
+    if (!quiet) {
+        auto keys = SDL_GetKeyboardState(nullptr);
+        float speed = (SDL_GetModState() & SDL_KMOD_SHIFT) ? 3 : 1;
+        vec2 d =
+            vec2(keys[SDL_SCANCODE_D] - keys[SDL_SCANCODE_A], keys[SDL_SCANCODE_W] - keys[SDL_SCANCODE_S]) *
+            (dt * speed * .48f);
+        if (SDL_GetModState() & SDL_KMOD_CTRL)
+            cam.pan -= vec2(d.x, -d.y);
+        else
+            cam.rotate(d * height);
+        cam.roll += dt * speed * (keys[SDL_SCANCODE_Q] - keys[SDL_SCANCODE_E]);
+        cam.pan = glm::clamp(cam.pan, vec2(-.43f), vec2(.43f));
+        cam.zoom((keys[SDL_SCANCODE_X] - keys[SDL_SCANCODE_Z]) * dt * speed * .84f);
+    }
     // Preserve the geographic point under the wheel while a zoom settles.
     if (wheelAnchor && cam.altitude != cam.target) {
         auto anchor = cam.pick(*wheelAnchor);
@@ -390,7 +399,7 @@ string App::location() const {
         return "";
     auto ll = coords(*p);
     auto cell = map.at(ll);
-    auto hex = Hex::at(ll);
+    auto hex = grid == 2 ? Hex::at(ll) : Hex{};
     string name = grid == 2         ? format("{} #{}", map.isLand(hex) ? "Land" : "Sea", hex.id())
                   : cell.land > 127 ? game.ports[cell.port].name + " region"
                                     : string(seas[cell.sea].name);
@@ -405,8 +414,8 @@ void App::frame(float dt, const string& shot) {
     scale = std::min(w / 1210.f, h / 754.f);
     width = w / scale;
     height = h / scale;
-    clock += dt;
-    noticeLeft -= dt;
+    if (noticeUntil && SDL_GetTicks() >= noticeUntil)
+        noticeUntil = 0;
     move(dt);
     vec2 middle(width * .5f, height * .5f);
     if (mode == Mode::Title) {
@@ -422,7 +431,7 @@ void App::frame(float dt, const string& shot) {
     Scene scene{};
     scene.screen = {width, height, 0, 0};
     scene.lens = {cam.center, cam.focal, cam.altitude};
-    scene.display = {layer, grid, relief, clock};
+    scene.display = {layer, grid, relief, 0};
     scene.east = {cam.east, 0};
     scene.north = {cam.north, 0};
     scene.outward = {cam.out, 0};
@@ -434,14 +443,15 @@ void App::frame(float dt, const string& shot) {
             scene.north.w = hex.y;
         }
     }
-    for (size_t i = 0; i < game.ports.size(); ++i) {
-        auto f = game.ports[i].owner;
-        auto c = flag(f);
-        scene.site[i] = {map.ports[i], 0};
-        scene.region[i] = {vec3(c >> 24, (c >> 16) & 255, (c >> 8) & 255) / 255.f, f < 0 ? 0.f : .51f};
-        if (mode == Mode::Campaign && i == size_t(selected) && !hidden)
-            scene.region[i].w = .64f;
-    }
+    if (layer == 1)
+        for (size_t i = 0; i < game.ports.size(); ++i) {
+            auto f = game.ports[i].owner;
+            auto c = flag(f);
+            scene.site[i] = {map.ports[i], 0};
+            scene.region[i] = {vec3(c >> 24, (c >> 16) & 255, (c >> 8) & 255) / 255.f, f < 0 ? 0.f : .51f};
+            if (mode == Mode::Campaign && i == size_t(selected) && !hidden)
+                scene.region[i].w = .64f;
+        }
     ui.vertices.clear();
     spots.clear();
     markers.clear();
@@ -459,7 +469,7 @@ void App::frame(float dt, const string& shot) {
     }
     if (panel != Panel::None)
         overlay();
-    if (noticeLeft > 0 && panel == Panel::None && !hidden) {
+    if (noticeUntil != 0 && panel == Panel::None && !hidden) {
         float len = ui.width(Body, notice) + 32;
         float y = mode == Mode::Campaign ? 95 : height - 100;
         ui.rect({(width - len) * .5f, y - 18, len, 37}, alpha(ink, 238));
@@ -483,8 +493,10 @@ void App::frame(float dt, const string& shot) {
             hover = bool(it->fire);
             break;
         }
-    if (pointer && normalCursor && !quiet)
+    if (pointer && normalCursor && !quiet && hover != pointing) {
         SDL_SetCursor(hover ? pointer : normalCursor);
+        pointing = hover;
+    }
     gpu.draw(scene, cam, ui, shot);
 }
 } // namespace globe

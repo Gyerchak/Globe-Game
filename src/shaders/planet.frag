@@ -21,8 +21,9 @@ float noise(vec2 p){
 }
 float stars(vec2 p,float cell,float density) {
     vec2 tile=floor(p/cell);
-    vec2 offset=vec2(hash(tile),hash(tile+79.));
     float brightness=hash(tile+271.);
+    if(brightness<=density)return 0.;
+    vec2 offset=vec2(hash(tile),hash(tile+79.));
     vec2 d=(fract(p/cell)-.15-.7*offset)*cell;
     return smoothstep(density,1.,brightness)*exp(-dot(d,d)*1.8);
 }
@@ -40,6 +41,8 @@ float gridLine(vec2 uv,float width){
     return max(line.x,line.y);
 }
 float landHeight(vec2 uv,vec2 su,float fade,float lod){
+    // Inside the high-resolution window, avoid a second trilinear tap.
+    if (fade==1.)return textureLod(survey,su,0.).r;
     float h=textureLod(terrain,uv,lod).r;
     if(fade>0.)h=mix(h,textureLod(survey,su,0.).r,fade);
     return h;
@@ -85,10 +88,14 @@ void main() {
     vec2 res=vec2(8192.,4096.);
     float lod=clamp(log2(max(length(dx*res),length(dy*res))),0.,7.);
     vec4 a=textureLod(terrain,uv,lod);
-    vec2 dist=uv*32768.-detail.xy;
-    dist.x-=round(dist.x/32768.)*32768.;
-    vec2 su=.5+dist/max(detail.z,1.);
-    float patchWeight=detail.w*(1.-smoothstep(.34,.485,max(abs(su.x-.5),abs(su.y-.5))))*(1.-smoothstep(.08,.22,alt));
+    float patchWeight=0.;
+    vec2 su=vec2(0.);
+    if (detail.w>0.) {
+        vec2 dist=uv*32768.-detail.xy;
+        dist.x-=round(dist.x/32768.)*32768.;
+        su=.5+dist/detail.z;
+        patchWeight=(1.-smoothstep(.34,.485,max(abs(su.x-.5),abs(su.y-.5))))*(1.-smoothstep(.08,.22,alt));
+    }
     float land=a.b;
     float h=mix(a.r,a.a,.24);
     if(patchWeight>0.){
@@ -99,12 +106,17 @@ void main() {
     float lat=abs(n.y);
     float facing=clamp(sqrt(disc/(1.+dot(q,q))),0.,1.);
     float daylight=clamp(.65+.37*dot(n,normalize(outward.xyz+1.05*north.xyz-.92*east.xyz)),.35,1.);
-    vec3 deep=vec3(.027,.127,.208);
-    vec3 ocean=mix(deep,vec3(.045,.273,.388),pow(1.-a.g,2.));
-    ocean+=vec3(.08,.25,.24)*exp(-a.g*24.);
-    ocean+=vec3(.018,.035,.038)*noise(uv*vec2(350,175));
+    vec3 ocean=vec3(0.);
+    if(land<1.){
+        vec3 deep=vec3(.027,.127,.208);
+        ocean=mix(deep,vec3(.045,.273,.388),pow(1.-a.g,2.));
+        ocean+=vec3(.08,.25,.24)*exp(-a.g*24.);
+        ocean+=vec3(.018,.035,.038)*noise(uv*vec2(350,175));
+    }
     vec3 col=ocean;
-    if(land>.001) {
+    if (display.x==2.) {
+        col=mix(ocean,mix(vec3(.135,.335,.30),vec3(1.,.86,.58),h),land);
+    } else if(land>.001) {
         float grain=noise(uv*vec2(190.,95.))*.65+noise(uv*vec2(720.,360.))*.35;
         float dryness=smoothstep(.05,.24,lat)*(1.-smoothstep(.5,.71,lat));
         dryness*=.5+.55*smoothstep(-.4,.15,n.z);
@@ -118,37 +130,42 @@ void main() {
         float ice=max(smoothstep(.86,.99,lat+h*.12+(grain-.5)*.032),smoothstep(.65,.93,h+.14*lat));
         if(n.y<-.855)ice=max(ice,smoothstep(.855,.92,-n.y));
         ground=mix(ground,vec3(.94,.951,.93),ice);
-        float stepSize=exp2(lod);
-        vec2 stepUV=vec2(stepSize)/res;
-        stepUV=mix(stepUV,vec2(1./32768.),patchWeight);
-        vec2 stepTile=stepUV*32768./max(detail.z,1.);
-        float left=landHeight(uv-stepUV*vec2(1,0),su-stepTile*vec2(1,0),patchWeight,lod);
-        float right=landHeight(uv+stepUV*vec2(1,0),su+stepTile*vec2(1,0),patchWeight,lod);
-        float up=landHeight(uv-stepUV*vec2(0,1),su-stepTile*vec2(0,1),patchWeight,lod);
-        float down=landHeight(uv+stepUV*vec2(0,1),su+stepTile*vec2(0,1),patchWeight,lod);
-        float slope=clamp((right-left+down-up)*display.z,-.46,.48);
+        float slope=0.;
+        if(display.z>0.){
+            float stepSize=exp2(lod);
+            vec2 stepUV=vec2(stepSize)/res;
+            stepUV=mix(stepUV,vec2(1./32768.),patchWeight);
+            vec2 stepTile=stepUV*32768./max(detail.z,1.);
+            float left=landHeight(uv-stepUV*vec2(1,0),su-stepTile*vec2(1,0),patchWeight,lod);
+            float right=landHeight(uv+stepUV*vec2(1,0),su+stepTile*vec2(1,0),patchWeight,lod);
+            float up=landHeight(uv-stepUV*vec2(0,1),su-stepTile*vec2(0,1),patchWeight,lod);
+            float down=landHeight(uv+stepUV*vec2(0,1),su+stepTile*vec2(0,1),patchWeight,lod);
+            slope=clamp((right-left+down-up)*display.z,-.46,.48);
+        }
         ground=ground*(.94+slope)+vec3(.068,.056,.031)*h;
         col=mix(ocean,ground,land);
     }
     if(display.x==1.){
         // The two closest ports at each texel give a continuous great-circle
         // border at arbitrary zoom, with no full port list scan in the shader.
-        ivec2 pair=ivec2(round(textureLod(zones,uv,0).ra*255.));
-        vec3 axis=normalize(site[pair.x].xyz-site[pair.y].xyz);
-        float distToLine=dot(n,axis);
-        float pixel=max(1e-7,length(vec2(dot(dFdx(n),axis),dot(dFdy(n),axis))));
-        float line=1.-smoothstep(.2,1.3,abs(distToLine)/pixel);
-        vec4 paint=region[distToLine>=0.?pair.x:pair.y];
-        col=mix(col,paint.rgb,paint.a*land);
-        vec2 d=clamp((abs(dx)+abs(dy))*.78,vec2(.00014,.00026),vec2(.003,.006));
-        col=mix(col,vec3(.94,.86,.62),line*land*(.3+paint.a*.76));
+        vec3 ddx=dFdx(n),ddy=dFdy(n);
+        if(land>0.){
+            ivec2 pair=ivec2(round(textureLod(zones,uv,0).ra*255.));
+            vec3 axis=normalize(site[pair.x].xyz-site[pair.y].xyz);
+            float distToLine=dot(n,axis);
+            float pixel=max(1e-7,length(vec2(dot(ddx,axis),dot(ddy,axis))));
+            float line=1.-smoothstep(.2,1.3,abs(distToLine)/pixel);
+            vec4 paint=region[distToLine>=0.?pair.x:pair.y];
+            col=mix(col,paint.rgb,paint.a*land);
+            col=mix(col,vec3(.94,.86,.62),line*land*(.3+paint.a*.76));
+        }
         if(land<.98&&alt>.18){
+            vec2 d=clamp((abs(dx)+abs(dy))*.78,vec2(.00014,.00026),vec2(.003,.006));
             float edge1=abs(textureLod(zones,uv+vec2(d.x,0),0).g-textureLod(zones,uv-vec2(d.x,0),0).g);
             float edge2=abs(textureLod(zones,uv+vec2(0,d.y),0).g-textureLod(zones,uv-vec2(0,d.y),0).g);
             col=mix(col,vec3(.48,.69,.8),step(.002,edge1+edge2)*(1.-land)*.17);
         }
     }
-    if(display.x==2.)col=mix(ocean,mix(vec3(.135,.335,.30),vec3(1.,.86,.58),h),land);
     if(display.y==2.)col=provinceGrid(uv,col);
     if(display.y==1.){
         float major=gridLine(uv*vec2(24,12),1.);

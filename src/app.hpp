@@ -22,7 +22,9 @@ class App {
     int grid = 0;
     bool routes = true, labels = true, hidden = false;
     float relief = 2.9f;
-    float width = 1360, height = 768, scale = 1, clock = 0, noticeLeft = 0;
+    float width = 1360, height = 768, scale = 1;
+    Uint64 noticeUntil = 0;
+    bool pointing = false;
     vec2 mouse{-100, -100};
     std::optional<vec2> wheelAnchor;
     void gridMode();
@@ -61,7 +63,7 @@ class App {
 
   public:
     bool quit = false;
-    int cap = 120;
+    int cap = 0;
     float fps = 0;
     App(SDL_Window*, bool debug, bool test);
     ~App();
@@ -69,7 +71,7 @@ class App {
     void frame(float dt, const std::string& shot = {});
     void sample(string_view view);
     void benchmark(int frames);
-    bool active() const;
+    int idleTimeout() const;
     void smoke();
 };
 } // namespace globe

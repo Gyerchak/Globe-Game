@@ -1,0 +1,46 @@
+# Performance update
+
+Measured on 28 December 2026 on a Ryzen 5 5600G and NVIDIA GeForce RTX 3060, driver 620.85.02, KDE Wayland, SDL 3.4.22 and Clang 23. The baseline uses the source at `aed774e` with the same benchmark scenarios and live keyboard input disabled during captures. Both builds used the same map, resolution, quality and driver settings.
+
+## Results
+
+Four alternating pairs of fresh processes, with the order reversed on each pair. The table shows medians across the four runs per build. Each scene ran for 180 warm-up frames and 2,600 timed submissions at 1600 × 900 with VSync off. Lower is better.
+
+| Measurement | Before | After | Reduction |
+| --- | ---: | ---: | ---: |
+| SDL initialization through first frame submission | 673 ms | 232 ms | 66% |
+| Peak process resident memory | 520 MiB | 167 MiB | 68% |
+| Rotating globe | 0.284 ms | 0.257 ms | 9% |
+| Campaign camera movement | 0.387 ms | 0.365 ms | 6% |
+| Close survey view | 0.363 ms | 0.327 ms | 10% |
+| Moving the pointer on a stationary campaign map | 0.393 ms | 0.234 ms | 40% |
+| Fast terrain pan | 0.353 ms | 0.310 ms | 12% |
+| Hex grid | 0.350 ms | 0.324 ms | 7% |
+
+Frame times are elapsed throughput per submission, including the final GPU drain. They do not measure display refresh or input latency. The benchmark also reports p95 and p99 submission intervals. Peak memory is GNU time's maximum RSS, excluding dedicated GPU allocations. Startup excludes building the cache, audio, disk cache flushing and the compositor's display delay. Desktop load and GPU clocks varied during testing, so small changes in moving views are less certain than the startup, memory and hover results.
+
+## CPU work
+
+Three paired GCC 16.2.1 `-O3` trials on a pinned CPU measured median process CPU time. In 1,200 campaigns with 31,800 turns and whole-world reachability queries, time fell from 6.97 to 1.19 seconds. Restoring a completed campaign 1,200 times fell from 6.64 to 0.55 seconds. Both builds produced the same checksum and save bytes. Separate differential tests matched 73,531 output lines across 100 randomized edited game states.
+
+## Changes and costs
+
+- Make decodes the atlas and computes the two closest port centers and closest sea for each of 2,097,152 cells. The generated `.data/earth.map` costs 139 MiB of local storage and is rebuilt when inputs or the builder change. Two 8 MiB upload buffers replace the full CPU image and its full-sized staging copy.
+- The 32K survey reader fills reusable transfer memory directly on a worker. It wraps at the date line, clamps at the poles and discards requests superseded by a large camera jump.
+- A repeated view can reuse a map texture while drawing a fresh interface. This adds one screen-sized GPU image when used, about 8 MiB at 1080p. Moving views render directly. Idle panels and notifications wait for events or expiration. F3 keeps rendering for measurement.
+- Shaders skip unused terrain, sky and border work. Routes reuse their spherical samples and skip invisible arcs. Port labels reuse projected positions and priorities.
+- The AI computes reachable ports per decision, evaluates faction scores together and checks delivery contracts when due. Gameplay rules and the save format are unchanged.
+- New profiles follow VSync without a second 120 fps software limit. Existing frame settings remain respected. To run uncapped, select **VSync off** and **Uncapped** in the game menu.
+
+## Recheck
+
+```sh
+make -j5 all test
+./Globe --validate --smoke
+./Globe --size 960 540 --validate --smoke
+./Globe --size 1600 900 --benchmark 2600
+```
+
+The main Clang build used the local 32K detail file. A clean GCC build from tracked files passed with the 8K fallback. Smoke tests exercised notification timing, camera jumps, wrapped terrain reads, UI input and campaign progression. Both builds passed without Vulkan validation messages. The simulation tests also passed UBSan.
+
+At 1440 × 864 the title, atlas, campaign and trade captures matched exactly. The survey and hex images had two and three differing pixels respectively, with a maximum RGB difference of one step out of 255. REA identified the original ELF files but could not parse PNG, LLVM bitcode, SPIR-V or C++ inputs and rejected oversized raw map data. Independent checks included `spirv-val`, compiler builds, image comparisons, full atlas byte comparison, mask counts and runtime validation. The original executable was not run.

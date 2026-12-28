@@ -2,7 +2,6 @@
 #include <algorithm>
 #include <array>
 #include <fstream>
-#include <set>
 #include <sstream>
 #include <stdexcept>
 #include <string_view>
@@ -13,6 +12,62 @@ namespace {
 constexpr int Baltic = 0, Lusitania = 1, Crescent = 2, Malabar = 3, Ming = 4, Andes = 5;
 constexpr int fleetMax = 15;
 constexpr int noRoute = 4;
+
+struct Goods {
+    std::array<std::string_view, 16> local;
+    size_t used = 0;
+    std::vector<std::string_view> extra;
+
+    bool contains(std::string_view good) const {
+        const auto end = local.begin() + used;
+        return std::find(local.begin(), end, good) != end ||
+               std::ranges::find(extra, good) != extra.end();
+    }
+
+    void add(std::string_view good) {
+        if (contains(good))
+            return;
+        if (used < local.size())
+            local[used++] = good;
+        else
+            extra.push_back(good);
+    }
+
+    int size() const { return int(used + extra.size()); }
+};
+
+struct PortScore {
+    Goods goods;
+    int points = 0;
+
+    void add(const Port& port) {
+        goods.add(port.good);
+        points += 6 + 3 * port.market + port.fort;
+    }
+
+    template <size_t N>
+    int total(const Nation& nation, const int (&agreements)[N]) const {
+        return points ? points + goods.size() * 3 + 5 * nation.tech + nation.fleet +
+                            8 * std::ranges::count(agreements, 1)
+                      : 0;
+    }
+};
+
+int portIncome(const Port& port, int faction) {
+    return 2 + port.population / 3 + port.market * (faction == Malabar ? 5 : 3);
+}
+
+int totalIncome(int ports, int pacts) {
+    return ports ? ports + 5 + 4 * pacts : 0;
+}
+
+int settlePrice(int faction, int route, int holdings) {
+    return (faction == Andes ? 35 : 45) + 10 * (route == noRoute ? 0 : route) + 2 * holdings;
+}
+
+int attackPrice(int defense) {
+    return 45 + 5 * defense;
+}
 } // namespace
 
 Game::Game(int faction) : human(faction) {
@@ -182,14 +237,41 @@ int Game::route(int f, int p) const {
             best = std::min(best, l.tech);
     return best;
 }
+void Game::routes(int f, std::vector<int>& levels) const {
+    levels.assign(ports.size(), noRoute);
+    for (auto [a, b, tech] : links) {
+        const bool ownA = ports[a].owner == f, ownB = ports[b].owner == f;
+        if (ownA && !ownB)
+            levels[b] = std::min(levels[b], tech);
+        if (ownB && !ownA)
+            levels[a] = std::min(levels[a], tech);
+    }
+    for (size_t p = 0; p < ports.size(); ++p)
+        if (ports[p].owner == f)
+            levels[p] = 0;
+}
 bool Game::reachable(int p) const {
-    return p >= 0 && p < int(ports.size()) && route(human, p) <= nations[human].tech;
+    if (p < 0 || p >= int(ports.size()))
+        return false;
+    const int tech = nations[human].tech;
+    if (ports[p].owner == human)
+        return tech >= 0;
+    if (tech >= noRoute)
+        return true;
+    return std::ranges::any_of(links, [&](const Link& link) {
+        return link.tech <= tech &&
+               ((link.a == p && ports[link.b].owner == human) ||
+                (link.b == p && ports[link.a].owner == human));
+    });
 }
 bool Game::pact(int a, int b) const {
     return agreements[a][b] == 1;
 }
 int Game::count(int f) const {
     return std::ranges::count(ports, f, &Port::owner);
+}
+int Game::contractDue() const {
+    return std::min(lastYear, startYear + (year - startYear) / 4 * 4 + 3);
 }
 Contract Game::contract(int f) const {
     // Reference ports define the goods, any port exporting the same cargo works.
@@ -208,7 +290,7 @@ Contract Game::contract(int f) const {
                 return i;
             if (owner >= 0 && pact(f, owner))
                 partner = i;
-            if (route(f, i) <= nations[f].tech)
+            else if (partner < 0 && route(f, i) <= nations[f].tech)
                 independent = i;
         }
         if (partner >= 0)
@@ -220,26 +302,21 @@ Contract Game::contract(int f) const {
         int owner = ports[i].owner;
         return owner == f || (owner >= 0 && pact(f, owner));
     };
-    return {a, b, std::min(lastYear, startYear + cycle * 4 + 3), access(a), access(b)};
+    return {a, b, contractDue(), access(a), access(b)};
 }
 int Game::income(int f) const {
     int total = 0;
     for (auto& p : ports)
         if (p.owner == f)
-            total += 2 + p.population / 3 + p.market * (f == Malabar ? 5 : 3);
-    return total ? total + 5 + 4 * std::ranges::count(agreements[f], 1) : 0;
+            total += portIncome(p, f);
+    return totalIncome(total, std::ranges::count(agreements[f], 1));
 }
 int Game::score(int f) const {
-    int points = 0;
-    std::set<std::string_view> goods;
+    PortScore result;
     for (auto& p : ports)
-        if (p.owner == f) {
-            points += 6 + 3 * p.market + p.fort;
-            goods.insert(p.good);
-        }
-    return points ? points + int(goods.size()) * 3 + 5 * nations[f].tech + nations[f].fleet +
-                        8 * std::ranges::count(agreements[f], 1)
-                  : 0;
+        if (p.owner == f)
+            result.add(p);
+    return result.total(nations[f], agreements[f]);
 }
 int Game::power(int f) const {
     return nations[f].fleet + (f == Crescent ? 2 : 0);
@@ -251,9 +328,9 @@ int Game::defense(int p) const {
 int Game::price(int f, int p, Order id) const {
     switch (id) {
     case Order::Settle:
-        return (f == Andes ? 35 : 45) + 10 * (route(f, p) == noRoute ? 0 : route(f, p)) + 2 * count(f);
+        return settlePrice(f, route(f, p), count(f));
     case Order::Attack:
-        return 45 + 5 * defense(p);
+        return attackPrice(defense(p));
     case Order::Market:
         return (f == Baltic ? 15 : 25) + 15 * ports[p].market;
     case Order::Fort:
@@ -273,6 +350,7 @@ std::vector<Action> Game::orders(int p) const {
     if (over)
         return {};
     std::vector<Action> list;
+    list.reserve(4);
     const auto& n = nations[human];
     auto add = [&](Order id, std::string label, std::string reason = "") {
         int cost = price(human, p, id);
@@ -280,7 +358,8 @@ std::vector<Action> Game::orders(int p) const {
             reason = "End turn first";
         if (reason.empty() && n.gold < cost)
             reason = "Need " + to_string(cost - n.gold) + " more gold";
-        list.push_back({id, label, cost ? to_string(cost) + "g" : "Free", reason, reason.empty()});
+        bool enabled = reason.empty();
+        list.push_back({id, std::move(label), cost ? to_string(cost) + "g" : "Free", std::move(reason), enabled});
     };
     if (p >= 0 && p < int(ports.size())) {
         const auto& t = ports[p];
@@ -327,22 +406,19 @@ bool Game::act(int p, Order id) {
         if (o.id == id && o.enabled) {
             --actions;
             history.push_back((id == Order::Research ? 0 : p + 1) * 10 + int(id));
-            execute(human, p, id);
+            execute(human, p, id, price(human, p, id));
             finish();
             return true;
         }
     return false;
 }
-void Game::execute(int f, int p, Order id) {
+void Game::execute(int f, int p, Order id, int cost) {
     auto& n = nations[f];
-    n.gold -= price(f, p, id);
-    auto report = [&](std::string msg) {
-        if (f == human)
-            note(msg);
-    };
+    n.gold -= cost;
     if (id == Order::Research) {
         ++n.tech;
-        report("Navigation " + to_string(n.tech) + " unlocked");
+        if (f == human)
+            note("Navigation " + to_string(n.tech) + " unlocked");
         return;
     }
     auto& t = ports[p];
@@ -351,19 +427,23 @@ void Game::execute(int f, int p, Order id) {
     case Order::Settle:
         t.owner = f;
         t.population = 2;
-        report("Settled " + t.name);
+        if (f == human)
+            note("Settled " + t.name);
         break;
     case Order::Market:
         ++t.market;
-        report(t.name + " market " + to_string(t.market));
+        if (f == human)
+            note(t.name + " market " + to_string(t.market));
         break;
     case Order::Fort:
         ++t.fort;
-        report(t.name + " fort " + to_string(t.fort));
+        if (f == human)
+            note(t.name + " fort " + to_string(t.fort));
         break;
     case Order::Fleet:
         n.fleet = std::min(n.fleet + 2, fleetMax);
-        report("Fleet now " + to_string(n.fleet));
+        if (f == human)
+            note("Fleet now " + to_string(n.fleet));
         break;
     case Order::Attack:
         t.owner = f;
@@ -380,7 +460,8 @@ void Game::execute(int f, int p, Order id) {
     case Order::Pact:
     case Order::Break:
         agreements[other][f] = agreements[f][other] = id == Order::Pact ? 1 : -1;
-        report((id == Order::Pact ? "Trading with " : "Pact ended: ") + nations[other].name);
+        if (f == human)
+            note((id == Order::Pact ? "Trading with " : "Pact ended: ") + nations[other].name);
         break;
     case Order::Research:
         break;
@@ -388,63 +469,90 @@ void Game::execute(int f, int p, Order id) {
 }
 void Game::ai(int f) {
     auto& n = nations[f];
-    if (!count(f))
-        return;
+    std::vector<int> levels;
     for (int k = 0; k < maxActions && !over; ++k) {
-        int best = -1, target = -1;
+        int holdings = 0;
+        Goods goods;
+        for (const auto& port : ports)
+            if (port.owner == f) {
+                ++holdings;
+                goods.add(port.good);
+            }
+        if (!holdings)
+            return;
+
+        routes(f, levels);
+        int best = -1, target = -1, cost = 0;
         Order choice = Order::Fleet;
-        auto consider = [&](int p, Order id, int value) {
-            if (value > best && n.gold >= price(f, p, id)) {
+        auto consider = [&](int p, Order id, int value, int price) {
+            if (value > best && n.gold >= price) {
                 best = value;
                 target = p;
                 choice = id;
+                cost = price;
             }
         };
         bool frontier = false;
+        const int fleetPower = power(f);
         for (int p = 0; p < int(ports.size()); ++p) {
             int other = ports[p].owner;
             if (other == f)
                 continue;
-            int r = route(f, p);
+            int r = levels[p];
             if (r > n.tech)
                 continue;
             if (other < 0) {
-                bool novel = std::ranges::none_of(
-                    ports, [&](auto& t) { return t.owner == f && t.good == ports[p].good; });
-                consider(p, Order::Settle, 60 + 10 * novel - 2 * r + (p + f + year) % 5);
+                bool novel = !goods.contains(ports[p].good);
+                consider(p, Order::Settle, 60 + 10 * novel - 2 * r + (p + f + year) % 5,
+                         settlePrice(f, r, holdings));
             } else if (!agreements[f][other]) {
                 frontier = true;
-                if (power(f) > defense(p) && n.fleet >= 5)
-                    consider(p, Order::Attack, 62 + ports[p].market * 4 - defense(p));
+                const int strength = defense(p);
+                if (fleetPower > strength && n.fleet >= 5)
+                    consider(p, Order::Attack, 62 + ports[p].market * 4 - strength, attackPrice(strength));
             }
         }
         // Rotate investments, saving the second action if there is no priority.
         int phase = (year - startYear + f) % 6;
         if (n.tech < 3 && (phase == 3 || best < 0))
-            consider(-1, Order::Research, phase == 3 ? 77 : 45);
+            consider(-1, Order::Research, phase == 3 ? 77 : 45, price(f, -1, Order::Research));
         for (int p = 0; p < int(ports.size()); ++p) {
             auto& t = ports[p];
             if (t.owner != f)
                 continue;
             if (n.fleet < fleetMax && (phase == 1 || frontier))
-                consider(p, Order::Fleet, frontier && n.fleet < 5 ? 80 : phase == 1 ? 50 : 20);
+                consider(p, Order::Fleet, frontier && n.fleet < 5 ? 80 : phase == 1 ? 50 : 20,
+                         price(f, p, Order::Fleet));
             if (k == 0 && phase == 4 && t.fort < 3)
-                consider(p, Order::Fort, 56 - t.fort);
+                consider(p, Order::Fort, 56 - t.fort, price(f, p, Order::Fort));
             if (k == 0 && t.market < 3 && (phase == 0 || (phase == 2 && year < 1510)))
-                consider(p, Order::Market, 75 - t.market);
+                consider(p, Order::Market, 75 - t.market, price(f, p, Order::Market));
         }
         if (best < 0)
             break;
-        execute(f, target, choice);
+        execute(f, target, choice, cost);
         finish();
     }
 }
 void Game::finish() {
+    std::array<PortScore, factionCount> scores;
+    bool humanAlive = false;
+    for (const auto& port : ports) {
+        if (port.owner >= 0 && port.owner < int(nations.size()))
+            scores[port.owner].add(port);
+        humanAlive |= port.owner == human;
+    }
+
     int leader = 0;
-    for (int i = 1; i < int(nations.size()); ++i)
-        if (score(i) > score(leader))
+    int leadingScore = scores[0].total(nations[0], agreements[0]);
+    for (int i = 1; i < int(nations.size()); ++i) {
+        int points = scores[i].total(nations[i], agreements[i]);
+        if (points > leadingScore) {
+            leadingScore = points;
             leader = i;
-    if (score(leader) >= goal || !count(human) || year > lastYear) {
+        }
+    }
+    if (leadingScore >= goal || !humanAlive || year > lastYear) {
         over = true;
         winner = leader;
         actions = 0;
@@ -461,10 +569,14 @@ void Game::endTurn() {
             ai(i);
     if (over)
         return;
+    std::array<int, factionCount> incomes{};
+    for (const auto& port : ports)
+        if (port.owner >= 0 && port.owner < int(nations.size()))
+            incomes[port.owner] += portIncome(port, port.owner);
+    const bool due = year == contractDue();
     for (int i = 0; i < int(nations.size()); ++i) {
-        nations[i].gold += income(i);
-        auto cargo = contract(i);
-        if (cargo.due == year && cargo.ready() && count(i)) {
+        nations[i].gold += totalIncome(incomes[i], std::ranges::count(agreements[i], 1));
+        if (due && contract(i).ready() && count(i)) {
             nations[i].gold += 20;
             if (i == human)
                 note("Contract filled   +20 gold");

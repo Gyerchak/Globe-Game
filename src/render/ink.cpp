@@ -76,19 +76,32 @@ void Ink::text(Face f, vec2 p, string_view s, Color c, float align, float space,
     auto w = font.width(s, space);
     auto scale = std::min(1.f, fit / std::max(w, 1.f));
     p = glm::round(p + vec2(-w * align, font.baseline) * scale);
+    // Allocate one quad per character up front, then trim unused space glyphs.
+    auto next = vertices.size();
+    vertices.resize(next + s.size() * 6);
     for (auto ch : s) {
         auto& g = font.g[ascii(ch)];
         if (ch != ' ') {
             auto a = p + g.origin * scale, b = a + g.size * scale, u = g.uv, v = u + g.extent;
             Vertex tl{a, u, c}, tr{{b.x, a.y}, {v.x, u.y}, c}, bl{{a.x, b.y}, {u.x, v.y}, c}, br{b, v, c};
-            vertices.insert(vertices.end(), {tl, bl, tr, tr, bl, br});
+            vertices[next++] = tl;
+            vertices[next++] = bl;
+            vertices[next++] = tr;
+            vertices[next++] = tr;
+            vertices[next++] = bl;
+            vertices[next++] = br;
         }
         p.x += (g.advance + space) * scale;
     }
+    vertices.resize(next);
 }
 void Ink::triangle(vec2 a, vec2 b, vec2 d, Color c) {
     constexpr vec2 white = vec2(2.f / side);
-    vertices.insert(vertices.end(), {{a, white, c}, {b, white, c}, {d, white, c}});
+    auto start = vertices.size();
+    vertices.resize(start + 3);
+    vertices[start] = {a, white, c};
+    vertices[start + 1] = {b, white, c};
+    vertices[start + 2] = {d, white, c};
 }
 void Ink::rect(Box b, Color c) {
     vec2 p(b.x, b.y), q(b.x + b.w, b.y + b.h), r(q.x, p.y), s(p.x, q.y);

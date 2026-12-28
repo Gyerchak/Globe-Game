@@ -49,6 +49,12 @@ make test
 ./Globe --size 1920 1080 --benchmark 2400
 ```
 
-All build outputs stay in `.obj/`, `.shaders/` and `Globe`. Force a rebuild with `make -B -j5` when switching compilers. The SDL GPU device explicitly requests Vulkan. There is no OpenGL fallback.
+Make builds `Globe`, `.obj/`, `.shaders/` and a 139 MiB map cache at `.data/earth.map`. Keep the executable, `.data/`, `.shaders/` and optional local detail file together. If the cache is missing, run `make`. Use `make -B -j5` to replace a damaged cache or switch compilers. The SDL GPU device explicitly requests Vulkan.
+
+## Display performance
+
+New profiles follow the display refresh rate with VSync. Existing profiles keep their saved settings. For maximum throughput during camera movement, open **Esc → Display**, switch VSync off and cycle the frame limit to **Uncapped**. This can cause tearing and raise GPU power use. The normal static board sleeps between events. F3 keeps the renderer active to sample frame times.
+
+The benchmark disables VSync when supported and exercises rotation, the campaign view, detailed terrain, UI hover, rapid panning and the hex grid. See [measurements and test conditions](docs/performance.md).
 
 The tracked 8K atlas and land ranges suffice for play. The recovered local build also uses a 1 GiB `assets/earth/detail.bin` for deep zoom. See the [map importer](import/README.md), [design sources](docs/rebuild.md) and [validation report](docs/verification.md). The MIT license covers the code. Verify map redistribution rights separately before publishing the local data.

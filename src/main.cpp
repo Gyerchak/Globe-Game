@@ -58,16 +58,21 @@ void App::benchmark(int frames) {
     int w, h;
     SDL_GetWindowSizeInPixels(window, &w, &h);
     std::cout << w << " x " << h << " VSync " << (gpu.vsync ? "on" : "off") << '\n';
-    for (auto scene : {"atlas", "campaign", "survey"}) {
-        sample(scene);
+    for (string_view scene : {"atlas", "campaign", "survey", "hover", "pan", "hex"}) {
+        sample(scene == "pan" ? "survey" : scene);
+        int step = 0;
         auto draw = [&] {
-            if (mode == Mode::Atlas)
-                cam.lon += cam.altitude * .14f;
+            if (scene == "hover")
+                mouse = {width * .32f + float(step++ % 620), height * .52f};
+            else if (scene == "pan")
+                cam.lon = std::remainder(cam.lon + .11f, 360.f);
+            else if (mode == Mode::Atlas)
+                cam.lon = std::remainder(cam.lon + cam.altitude * .14f, 360.f);
             else
                 cam.lon += .028f;
             frame(1.f / 120);
         };
-        for (int i = 0; i < 60; i++)
+        for (int i = 0; i < 180; i++)
             draw();
         gpu.wait();
         std::vector<double> times;
@@ -85,9 +90,10 @@ void App::benchmark(int frames) {
             throw std::runtime_error("Swapchain unavailable during benchmark");
         double total = std::chrono::duration<double>(Clock::now() - start).count();
         std::ranges::sort(times);
-        std::cout << std::format("{} | {} frames | {:.1f} fps | mean {:.2f} ms | p95 submit {:.2f} ms\n",
-                                 scene, frames, frames / total, total * 1000 / frames,
-                                 times[frames * 95 / 100]);
+        std::cout << std::format(
+            "{} | {} frames | {:.1f} fps | mean {:.3f} ms | p95 submit {:.3f} ms | p99 {:.3f} ms\n", scene,
+            frames, frames / total, total * 1000 / frames, times[frames * 95 / 100],
+            times[frames * 99 / 100]);
     }
 }
 void App::smoke() {
@@ -106,6 +112,10 @@ void App::smoke() {
         frame(.016f);
     };
     frame(.016f);
+    require(idleTimeout() < 0, "idle menu waits for input");
+    message("Idle timeout check");
+    require(idleTimeout() > 0, "transient notices only wake on expiry");
+    noticeUntil = 0;
     press(width * .063f + 167, height / 2 + 142);
     require(mode == Mode::Campaign, "begin campaign");
     auto riga = cam.project(map.ports[1]);
@@ -146,6 +156,23 @@ void App::smoke() {
     key(SDLK_ESCAPE);
     require(map.isLand(Hex::at({21.01f, 52.23f})) && !map.isLand(Hex::at({-147.f, 0.f})),
             "land and ocean masks");
+    // Exercise reuse, invalidation, wrapped reads, and near-pole clamping.
+    if (gpu.fullDetail) {
+        sample("survey");
+        frame(.016f);
+        for (auto point : {vec2(179.96f, 0), vec2(-179.92f, 89.98f), vec2(-35, -89.98f)}) {
+            cam.lon = point.x;
+            cam.lat = point.y;
+            frame(.016f);
+            auto deadline = SDL_GetTicks() + 5000;
+            while (gpu.streaming() && SDL_GetTicks() < deadline) {
+                SDL_Delay(1);
+                frame(.016f);
+            }
+            require(gpu.fullDetail && !gpu.streaming(), "stream terrain patch");
+            frame(.016f);
+        }
+    }
     for (auto view : {"survey", "hex", "atlas", "trade", "world", "title"}) {
         sample(view);
         frame(.016f);
@@ -178,6 +205,7 @@ int main(int argc, char** argv) {
                 throw std::runtime_error("Usage: Globe [--validate] [--size W H] [--smoke | --benchmark "
                                          "frames | --capture view out.png]");
         }
+        auto initStart = globe::Clock::now();
         bool test = smoke || frames || !shot.empty();
         if (!SDL_Init(SDL_INIT_VIDEO))
             throw std::runtime_error(SDL_GetError());
@@ -199,6 +227,10 @@ int main(int argc, char** argv) {
             return 0;
         }
         if (frames) {
+            app.frame(0);
+            std::cout << std::format(
+                "Startup to first submit {:.1f} ms\n",
+                std::chrono::duration<double, std::milli>(globe::Clock::now() - initStart).count());
             app.benchmark(frames);
             return 0;
         }
@@ -218,11 +250,9 @@ int main(int argc, char** argv) {
         bool first = true;
         while (!app.quit) {
             SDL_Event e;
-            if (!first && !app.active()) {
-                // A static strategy board needs no continuous presentation.
-                if (!SDL_WaitEventTimeout(&e, 500))
-                    continue;
-                app.event(e);
+            if (int timeout = app.idleTimeout(); !first && timeout != 0) {
+                if (timeout < 0 ? SDL_WaitEvent(&e) : SDL_WaitEventTimeout(&e, timeout))
+                    app.event(e);
                 previous = globe::Clock::now() - milliseconds(8);
             }
             auto begin = globe::Clock::now();

@@ -64,11 +64,11 @@ void App::title() {
         button({x, yy, w, 50}, "Continue campaign", [this] { load(false); }, "Resume your last voyage", true);
         yy += 60;
     }
-    button(
-        {x, yy, w, 50}, canResume ? "New campaign" : "Begin campaign", [this] { start(); },
-        canResume ? "Start fresh and replace the autosave"
-                  : "Take command of " + game.ports[nation.home].name,
-        !canResume);
+    if (button(
+            {x, yy, w, 50}, canResume ? "New campaign" : "Begin campaign", [this] { start(); }, {},
+            !canResume))
+        hint = canResume ? "Start fresh and replace the autosave"
+                         : "Take command of " + game.ports[nation.home].name;
     yy += 62;
     button({x, yy, 173, 42}, "Explore Earth", [this] { atlas(); });
     button({x + 184, yy, 173, 42}, "How to play", [this] { panel = Panel::Help; });
@@ -99,21 +99,49 @@ void App::title() {
     ui.text(Mono, {cam.center.x, height - 24}, "99 PORTS     /     6 POWERS     /     1 WORLD", dim, .5f,
             .8f);
 }
+// Routes share the same fixed map across all campaigns. Only the camera,
+// ownership and navigation level change between frames.
+struct Arc {
+    std::vector<vec3> points;
+    vec3 center;
+    float radius = 0;
+
+    Arc(vec3 a, vec3 b, int segments) : center((a + b) * .5f) {
+        points.reserve(segments + 1);
+        for (int i = 0; i <= segments; ++i) {
+            auto n = glm::normalize(glm::mix(a, b, float(i) / segments));
+            points.push_back(n);
+            radius = std::max(radius, glm::distance(n, center));
+        }
+    }
+    bool behindHorizon(const Camera& cam) const {
+        // Upper bound on the depth of every sample, with a rounding margin.
+        return (glm::dot(center, cam.out) + radius + .00001f) * (1 + cam.altitude) <= 1;
+    }
+};
 void App::ports() {
     bool intro = mode == Mode::Title;
     auto visible = [&](vec2 p) { return p.x > -25 && p.y > -25 && p.x < width + 25 && p.y < height + 25; };
     if (intro) {
         // Decorative voyage in the title view. Interpolate stops on the sphere.
-        std::array<vec2, 24> path = {
-            {{18.65, 54.35}, {15, 55},  {12, 56},  {10, 58}, {5, 57},  {0, 52},   {-7, 49},        {-11, 44},
-             {-9.14, 38.72}, {-18, 29}, {-20, 13}, {-13, 1}, {5, -10}, {12, -30}, {18.42, -33.92}, {26, -36},
-             {40, -21},      {40, -6},  {52, 11},  {62, 13}, {76, 10}, {82, 5},   {91, 3},         {103, 1}}};
+        static const auto voyage = [] {
+            std::array<vec2, 24> path = {
+                {{18.65, 54.35}, {15, 55},  {12, 56},        {10, 58},  {5, 57},   {0, 52},
+                 {-7, 49},       {-11, 44}, {-9.14, 38.72},  {-18, 29}, {-20, 13}, {-13, 1},
+                 {5, -10},       {12, -30}, {18.42, -33.92}, {26, -36}, {40, -21}, {40, -6},
+                 {52, 11},       {62, 13},  {76, 10},        {82, 5},   {91, 3},   {103, 1}}};
+            std::vector<Arc> arcs;
+            for (size_t j = 1; j < path.size(); j++)
+                arcs.emplace_back(normal(path[j - 1].x, path[j - 1].y), normal(path[j].x, path[j].y), 36);
+            return arcs;
+        }();
         float travel = 0;
-        for (size_t j = 1; j < path.size(); j++) {
-            auto a = normal(path[j - 1].x, path[j - 1].y), b = normal(path[j].x, path[j].y);
+        for (const auto& arc : voyage) {
+            if (arc.behindHorizon(cam))
+                continue;
             std::optional<vec2> last;
-            for (int i = 0; i <= 36; i++) {
-                auto p = cam.project(glm::normalize(glm::mix(a, b, i / 36.f)));
+            for (auto n : arc.points) {
+                auto p = cam.project(n);
                 if (p && last) {
                     travel += glm::distance(*p, *last);
                     if (std::fmod(travel, 8.f) < 4.f)
@@ -142,8 +170,21 @@ void App::ports() {
         return;
     }
     auto& player = game.nations[game.human];
-    if (routes)
-        for (auto link : game.links) {
+    if (routes) {
+        static const auto arcs = [this] {
+            std::vector<Arc> result;
+            result.reserve(game.links.size());
+            for (auto link : game.links) {
+                auto a = map.ports[link.a], b = map.ports[link.b];
+                result.emplace_back(a, b, std::clamp(int(glm::length(a - b) * 190), 12, 100));
+            }
+            return result;
+        }();
+        for (size_t i = 0; i < arcs.size(); ++i) {
+            const auto& arc = arcs[i];
+            if (arc.behindHorizon(cam))
+                continue;
+            auto link = game.links[i];
             auto &a = game.ports[link.a], &b = game.ports[link.b];
             bool active = link.a == selected || link.b == selected;
             bool owned = a.owner == game.human || b.owner == game.human;
@@ -151,11 +192,9 @@ void App::ports() {
             if (!active && !owned && cam.altitude > 1.3f)
                 continue;
             Color c = active ? (open ? gold : dim) : (owned && open ? sea : dim);
-            auto n1 = map.ports[link.a], n2 = map.ports[link.b];
-            int segments = std::clamp(int(glm::length(n1 - n2) * 190), 12, 100);
             std::optional<vec2> last;
-            for (int j = 0; j <= segments; j++) {
-                auto pos = cam.project(glm::normalize(glm::mix(n1, n2, float(j) / segments)));
+            for (size_t j = 0; j < arc.points.size(); j++) {
+                auto pos = cam.project(arc.points[j]);
                 if (pos && last && (visible(*pos) || visible(*last)) && (open || j % 3 != 0)) {
                     if (active || owned)
                         ui.line(*last, *pos, alpha(ink, 151), active ? 3.5f : 2.5f);
@@ -164,32 +203,37 @@ void App::ports() {
                 last = pos;
             }
         }
+    }
     // Place important labels first, keeping the port itself clickable even
     // when other names would overlap at world scale.
+    struct Marker {
+        int id, priority;
+        vec2 point;
+        bool near;
+    };
     std::vector<Box> occupied;
-    std::vector<int> order;
+    std::vector<Marker> order;
+    occupied.reserve(game.ports.size() * 2);
+    order.reserve(game.ports.size());
     for (int i = 0; i < int(game.ports.size()); i++)
         if (auto pt = cam.project(map.ports[i]); pt && visible(*pt)) {
-            if (cam.altitude > 1.35f && game.ports[i].owner < 0 && !game.reachable(i) && i != selected)
+            int owner = game.ports[i].owner;
+            bool near = game.reachable(i);
+            if (cam.altitude > 1.35f && owner < 0 && !near && i != selected)
                 continue;
-            order.push_back(i);
+            int priority = i == selected ? 4 : owner == game.human ? 3 : near ? 2 : int(owner >= 0);
+            order.push_back({i, priority, *pt, near});
             occupied.push_back({pt->x - 8, pt->y - 8, 16, 16});
         }
-    auto rank = [&](int i) {
-        if (i == selected)
-            return 4;
-        if (game.ports[i].owner == game.human)
-            return 3;
-        if (game.reachable(i))
-            return 2;
-        return int(game.ports[i].owner >= 0);
-    };
-    std::stable_sort(order.begin(), order.end(), [&](int i, int j) { return rank(i) > rank(j); });
-    for (int i : order) {
-        auto p = *cam.project(map.ports[i]);
+    std::ranges::sort(order, [](const Marker& a, const Marker& b) {
+        return a.priority == b.priority ? a.id < b.id : a.priority > b.priority;
+    });
+    for (const auto& marker : order) {
+        int i = marker.id;
+        auto p = marker.point;
         auto& port = game.ports[i];
         bool active = i == selected;
-        bool near = game.reachable(i);
+        bool near = marker.near;
         Color c = flag(port.owner);
         if (near && port.owner < 0)
             c = gold;
@@ -322,16 +366,17 @@ void App::campaign() {
     y = height - 93;
     panelBox({width - 257, y, 237, 73});
     ui.text(Heading, {width - 237, y + 34}, to_string(game.year), paper);
-    button(
-        {width - 162, y + 12, 130, 49}, game.over ? "Results" : "End year",
-        [this] {
-            if (game.over)
-                panel = Panel::Result;
-            else
-                advance();
-        },
-        game.over ? "Review final scores" : format("{} orders left   /   End year   [Space]", game.actions),
-        true);
+    if (button(
+            {width - 162, y + 12, 130, 49}, game.over ? "Results" : "End year",
+            [this] {
+                if (game.over)
+                    panel = Panel::Result;
+                else
+                    advance();
+            },
+            {}, true))
+        hint = game.over ? "Review final scores"
+                         : format("{} orders left   /   End year   [Space]", game.actions);
     if (!game.over && game.year == 1500 && game.actions == 2) {
         Box tip{width - 274, 88, 254, 123};
         panelBox(tip);
@@ -400,8 +445,9 @@ void App::toolbar() {
     button({x + 303, y, 83, 40}, "World", [this] { world(); }, "Reset camera   [R]");
     button({x + 391, y, 44, 40}, "-", [this] { cam.zoom(.35f); }, "Zoom out   [X]");
     button({x + 440, y, 44, 40}, "+", [this] { cam.zoom(-.35f); }, "Zoom in   [Z]");
-    string loc = location();
-    if (!loc.empty() && !std::ranges::any_of(spots, [&](auto& spot) { return spot.box.has(mouse); })) {
+    if (std::ranges::any_of(spots, [&](auto& spot) { return spot.box.has(mouse); }))
+        return;
+    if (auto loc = location(); !loc.empty()) {
         float len = ui.width(Mono, loc) + 24;
         ui.rect({x + 242 - len / 2, y - 39, len, 27}, alpha(ink, 197));
         ui.text(Mono, {x + 242, y - 26}, loc, paper, .5f);
@@ -440,9 +486,13 @@ void App::overlay() {
         ui.text(Small, {left, y + 287}, "DISPLAY", gold, 0, 1.8);
         button({left, y + 308, 195, 41}, gpu.vsync ? "VSync on" : "VSync off",
                [this] { gpu.sync(!gpu.vsync); });
-        button({left + 208, y + 308, 196, 41}, cap ? format("Limit   {} fps", cap) : "Uncapped", [this] {
-            cap = cap == 60 ? 120 : cap == 120 ? 0 : 60;
-        });
+        button({left + 208, y + 308, 196, 41},
+               cap         ? format("Limit   {} fps", cap)
+               : gpu.vsync ? "Display refresh"
+                           : "Uncapped",
+               [this] { cap = cap == 60    ? 120
+                              : cap == 120 ? 0
+                                           : 60; });
         button({left, y + 362, 195, 41}, "Fullscreen   /   F", [this] { key(SDLK_F); });
         button(
             {left + 208, y + 362, 196, 41}, format("Relief   {:.1f}", relief),
