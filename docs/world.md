@@ -38,3 +38,30 @@ Use the mouse or touch to select a cell. Right drag or drag a finger to rotate, 
 | People | Amber population, cyan knowledge, pale cells with both |
 
 Wind and current values are east and south components in simulation units. Cloud and soil are percentages. Weather evolves by simulated day. The economy updates monthly. The Earth mode models fictional countries and conditions on real geography.
+
+## Terrain workshop
+
+Choose **Edit terrain** during world setup or inside the Almanac. The editor works on a copy. Cancel returns to the paused world. **Build new world** generates new rivers, countries, resources and people from your changes. It starts a new simulation. Export the terrain if you want to reuse it independently.
+
+![Terrain workshop](editor.png)
+
+- Paint with the left mouse button or one finger. Rotate with the right mouse button or a two-finger drag. Zoom with the wheel or pinch.
+- Choose Raise, Lower, Sea, Land, Hills or Blend. Radius zero edits one hex. Strength affects Raise and Lower. The brush wraps around the date line and spans more longitude near the poles.
+- A stroke counts as one operation. Undo and redo retain up to 32 operations. Desktop shortcuts are Ctrl+Z and Ctrl+Y.
+- **Save map** writes `saves/terrain.pgm`. **Load map** reads that file and can be undone. Exchange binary PGM (P5) images at 512 × 256, one byte per cell, north first and west on the left. Maximum gray value is 255. Files from the editor record sea level in a comment. A file without that metadata uses the current level.
+- A generated campaign save embeds its custom starting heightmap. Loading it does not depend on the exchange file.
+
+## State orders
+
+![Research and an army at the capital](strategy.png)
+
+Each month the simulation resolves growth, trade and migration before advancing your research, military and diplomatic orders. **Countries** or **Tab** pauses time, compares economies and lets you select another capital.
+
+1. Choose a friendly town with at least 48 residents. **Recruit** transfers up to 24 residents into an army of up to 120. **Train** improves a stationary army up to three times. Recruit at its current town to reinforce it.
+2. Select another land cell and **March**. The army follows a route that accounts for roads, rivers, forests, mountains and open water. Storms slow travel. Troops need monthly supplies and take losses in storms or when money runs out.
+3. **Research** funds one invention at a time. Knowledge and schools at your capital increase study speed. Cartography improves sailing, Logistics improves movement, and Medicine reduces attrition.
+4. Choose a foreign power and **Pact** to exchange gold and knowledge. Select **End pact** to withdraw. Only one pact and one war can be active at a time.
+5. Declare **War** on another power to enter its territory. Rivals march toward your capital. Combat uses troop numbers, training, home ground and terrain. Occupation and victories increase war score.
+6. **Peace** becomes available after three months or at +10 score. Gold changes hands according to the score and available treasury. **Annex** instead requires +10 and a stationary army in the selected non-capital enemy province. Defeat at −30 forces peace. Peace begins a twelve-month truce.
+
+The sandbox is a solo strategy model with one field army per side. It does not simulate a complete historical economy. Version 0.3 reads v0.2 journals. Its new journals include strategy orders and are not readable by older versions.

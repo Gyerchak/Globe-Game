@@ -13,7 +13,7 @@
 namespace globe {
 using Clock = std::chrono::steady_clock;
 void App::sample(string_view view) {
-    if (view == "editor" || view == "strategy") {
+    if (view == "editor" || view == "strategy" || view == "census") {
         useEarth = false;
         createWorld();
         if (view == "editor")
@@ -22,6 +22,8 @@ void App::sample(string_view view) {
             command(Strategy::Command::Recruit);
             command(Strategy::Command::Research);
             sim->step(Planet::month * 2);
+            if (view == "census")
+                panel = Panel::Census;
         }
     } else if (view == "create")
         showSetup();
@@ -227,6 +229,10 @@ void App::smoke() {
     }
     command(Strategy::Command::Recruit);
     require(sim->strategy.army.strength == 24, "recruitment");
+    key(SDLK_TAB);
+    frame(.016f);
+    require(panel == Panel::Census, "country ledger");
+    key(SDLK_ESCAPE);
     openEditor();
     frame(.016f);
     auto previousHeight = editor->heights;

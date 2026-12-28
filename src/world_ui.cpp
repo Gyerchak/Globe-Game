@@ -186,8 +186,11 @@ void App::worldDialog() {
     } else {
         const auto& p = sim->planet;
         ui.text(Small, {l, y + 117},
-                format("{}    /    SEED {}    /    {} PROVINCES", sim->earth ? "EARTH" : "GENERATED", p.seed,
-                       p.centers.size()),
+                format("{}    /    SEED {}    /    {} PROVINCES",
+                       sim->earth              ? "EARTH"
+                       : sim->original.empty() ? "GENERATED"
+                                               : "EDITED",
+                       p.seed, p.centers.size()),
                 gold, 0, 1.5);
         const string_view lines[] = {
             "Select a hex to develop it. Use Go home to return to the capital.",
@@ -379,7 +382,10 @@ void App::inspectWorld() {
     ui.text(Small, {width / 2, height - 98}, label, paper, .5f);
     button({18, height - 70, 106, 42}, "Orbit", [this] { world(); }, "Reset camera");
     button({135, height - 70, 98, 42}, grid ? "Grid on" : "Grid off", [this] { grid = !grid; });
-    button({width - 153, height - 70, 133, 42}, "Next day", [this] {
+    button(
+        {width - 258, height - 70, 111, 42}, "Countries", [this] { panel = Panel::Census; },
+        "World ledger   [Tab]");
+    button({width - 138, height - 70, 120, 42}, "Next day", [this] {
         auto& worldSim = sim->planet;
         if (worldSim.ticks < Sandbox::limit) {
             sim->step(Planet::day);

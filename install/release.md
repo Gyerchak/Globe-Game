@@ -1,12 +1,12 @@
-Globe 0.2.0 · World sandbox
+Globe 0.3.0 · Terrain and statecraft
 
-Choose **World sandbox** or press **B**. Start from the Earth atlas or build a seeded planet with adjustable sea level, age, core activity and radius. Develop towns over a simulated century, connect markets by road and watch trade, knowledge, migration and weather change.
+- Open **World sandbox → Edit terrain** to sculpt a globe, undo and redo strokes, exchange PGM maps and generate a new society.
+- Recruit an army, plan a march, fund three inventions and negotiate a pact, war, peace or annexation. Open **Countries** to compare twelve realms and visit their capitals.
+- Sandbox saves include custom terrain and orders. Version 0.2 worlds still load.
+- The separate Age of Sail campaign supports solo play and private 2–6 player desktop matches.
 
-- Five overlays, an adjustable ten-minute clock, a charter and a separate sandbox save.
-- Age of Sail remains playable solo or through a private 2–6 player desktop server.
-- Windows x64 and Linux x86-64 use Vulkan. The Apple Silicon DMG uses Metal, is ad hoc signed and has no Apple notarization.
-- Android ARM64 test APK and unsigned iOS ARM64 builds are offline editions. iOS requires signing. Android test signatures may change between releases.
+Windows x64 and Linux x86-64 use Vulkan. The Apple Silicon DMG is ad hoc signed without notarization. Android ARM64 test APK and unsigned iOS ARM64 are offline editions. Sign the IPA before installation. Android test signatures may change between releases.
 
-[World guide](https://github.com/Gyerchak/Globe-Game/blob/v0.2.0/docs/world.md) · [Hosting](https://github.com/Gyerchak/Globe-Game/blob/v0.2.0/docs/multiplayer.md) · [Earth credits](https://github.com/Gyerchak/Globe-Game/blob/v0.2.0/NOTICE.md)
+[World guide](https://github.com/Gyerchak/Globe-Game/blob/v0.3.0/docs/world.md) · [Hosting](https://github.com/Gyerchak/Globe-Game/blob/v0.3.0/docs/multiplayer.md) · [Earth credits](https://github.com/Gyerchak/Globe-Game/blob/v0.3.0/NOTICE.md)
 
-Use SHA256SUMS to verify the packages. The source branch is rebuild-vulkan.
+Use SHA256SUMS to verify the packages. The development branch is rebuild-vulkan.

@@ -27,6 +27,11 @@ struct Sandbox {
     Sandbox(bool earth, uint32_t seed, int level, int age = 50, int core = 50, int radius = 50,
             std::vector<uint8_t> terrain = {});
     double milliseconds = 0;
+    struct Stats {
+        int towns{}, markets{}, schools{}, regions{};
+        int64_t education{};
+    };
+    std::vector<Stats> stats;
     std::array<int, 3> progress{};
     void measure();
     bool save(const std::filesystem::path&) const;

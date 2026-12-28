@@ -38,11 +38,24 @@ Sandbox::Sandbox(bool real, uint32_t seed, int level, int age, int core, int rad
 }
 void Sandbox::measure() {
     progress = {};
+    stats.assign(planet.countries.size(), {});
+    for (auto center : planet.centers) {
+        int f = planet.cells[center].owner;
+        if (f >= 0)
+            ++stats[f].regions;
+    }
     towns.clear();
     for (int id = 0; id < Planet::size; id++) {
         auto& c = planet.cells[id];
         if (c.settled)
             towns.push_back(id);
+        if (c.owner >= 0) {
+            auto& data = stats[c.owner];
+            data.towns += c.settled;
+            data.schools += c.school;
+            data.markets += c.market;
+            data.education += int64_t(c.knowledge) * c.population;
+        }
         if (c.owner == 0) {
             progress[0] += c.school;
             progress[1] += c.market;

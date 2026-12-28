@@ -226,3 +226,66 @@ void App::strategyUI() {
             gameState.event.empty() ? "Select a realm to negotiate" : gameState.event, dim, 0, 0, 198);
 }
 } // namespace globe
+
+namespace globe {
+void App::census() {
+    const auto& p = sim->planet;
+    const auto& s = sim->strategy;
+    auto date = p.date();
+    spots.clear();
+    markers.clear();
+    hint.clear();
+    registerBox({0, 0, width, height});
+    ui.rect({0, 0, width, height}, 0x000913c5);
+    float w = 992, h = 641, x = (width - w) * .5f, y = (height - h) * .5f;
+    panelBox({x, y, w, h});
+    ui.compass({x + 47, y + 44}, 23, gold);
+    ui.text(Heading, {x + 88, y + 43}, "Countries");
+    ui.text(Mono, {x + w - 91, y + 45},
+            format("MONTH {:02}   /   YEAR {:03}     PAUSED", date.month, date.year), sea, 1);
+    button({x + w - 70, y + 24, 39, 39}, "X", [this] { panel = Panel::None; });
+    ui.rect({x + 34, y + 84, w - 68, 1}, lineColor);
+    ui.text(Body, {x + 34, y + 113},
+            "Choose a country to visit its capital. Trade is the total volume carried by all its road links.",
+            dim);
+    const char* titles[] = {"Country", "Relations", "Provinces", "People", "Towns",
+                            "Markets", "Schools",   "Knowledge", "Trade",  "Gold"};
+    constexpr float stops[] = {53, 172, 349, 460, 529, 617, 706, 814, 880, 956};
+    for (int i = 0; i < 10; i++)
+        ui.text(Small, {x + stops[i], y + 150}, titles[i], gold, i < 2 ? 0.f : 1.f);
+    std::vector<int> order;
+    for (int f = 0; f < int(p.countries.size()); f++)
+        order.push_back(f);
+    std::stable_sort(order.begin(), order.end(),
+                     [&](int a, int b) { return p.countries[a].population > p.countries[b].population; });
+    int rank = 0;
+    for (int f : order) {
+        const auto& n = p.countries[f];
+        const auto& data = sim->stats[f];
+        float row = y + 182 + rank++ * 34;
+        Box b{x + 29, row - 15, w - 58, 31};
+        ui.rect(b, b.has(mouse) ? rgb(0x24414a) : f == 0 ? rgb(0x15353f) : rgb(0x102630));
+        ui.diamond({x + 41, row}, 4, countryTint(f));
+        ui.text(Bold, {x + stops[0], row}, n.name, countryTint(f));
+        ui.text(Body, {x + stops[1], row},
+                f == 0         ? "You"
+                : s.enemy == f ? "At war"
+                : s.pact == f  ? "Trade pact"
+                               : "Neutral",
+                s.enemy == f ? gold : dim);
+        int values[] = {data.regions, n.population, data.towns,
+                        data.markets, data.schools, int(data.education / std::max(1, n.population)),
+                        n.trade,      n.gold};
+        for (int i = 0; i < 8; i++)
+            ui.text(Mono, {x + stops[i + 2], row}, std::to_string(values[i]) + (i == 5 ? "%" : ""),
+                    i == 7 ? gold : paper, 1);
+        registerBox(b, [this, id = n.capital] {
+            place(id);
+            panel = Panel::None;
+        });
+    }
+    ui.text(Small, {x + 34, y + h - 35}, "RANKED BY POPULATION     /     KNOWLEDGE WEIGHTED BY RESIDENTS",
+            dim, 0, 1.3);
+    button({x + w - 210, y + h - 58, 180, 40}, "Back to map", [this] { panel = Panel::None; }, {}, true);
+}
+} // namespace globe

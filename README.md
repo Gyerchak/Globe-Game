@@ -2,7 +2,7 @@
 
 [Download the latest release](https://github.com/Gyerchak/Globe-Game/releases/latest) · [World sandbox](docs/world.md) · [Hosted play](docs/multiplayer.md) · [Notices](NOTICE.md)
 
-Choose **World sandbox** to generate a planet or simulate societies on Earth. Study weather, build roads and schools, move your capital and direct a century of development. The simulation starts paused. Click **Play** to begin.
+Choose **World sandbox** to generate a planet, paint a heightmap or simulate societies on Earth. Study weather, build roads and schools, move your capital and direct a century of development. Use **Countries** for the economic ledger and **State orders** for diplomacy, research and armies. The simulation starts paused. Click **Play** to begin.
 
 ![World simulation](docs/earth.png)
 

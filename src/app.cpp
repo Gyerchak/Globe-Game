@@ -219,8 +219,8 @@ void App::key(SDL_Keycode k) {
         diagnostics = !diagnostics;
         return;
     }
-    if (panel == Panel::Create || panel == Panel::WorldMenu) {
-        if (k == SDLK_ESCAPE)
+    if (panel == Panel::Create || panel == Panel::WorldMenu || panel == Panel::Census) {
+        if (k == SDLK_ESCAPE || (k == SDLK_TAB && panel == Panel::Census))
             panel = Panel::None;
         else if (k == SDLK_RETURN && panel == Panel::Create)
             createWorld();
@@ -250,6 +250,10 @@ void App::key(SDL_Keycode k) {
         return;
     }
     if (sim) {
+        if (k == SDLK_TAB) {
+            panel = Panel::Census;
+            return;
+        }
         if (k == SDLK_E && (SDL_GetModState() & SDL_KMOD_CTRL)) {
             openEditor();
             return;
@@ -418,7 +422,7 @@ void App::touch(const SDL_TouchFingerEvent& e) {
     if (e.type == SDL_EVENT_FINGER_DOWN) {
         if (!a.down) {
             a = {e.fingerID, p, p, true};
-            dragged = false;
+            dragged = multiGesture = false;
             mouse = p;
         } else if (!b.down) {
             if (editor && painting) {
@@ -426,7 +430,7 @@ void App::touch(const SDL_TouchFingerEvent& e) {
                 painting = false;
             }
             b = {e.fingerID, p, p, true};
-            dragged = true;
+            dragged = multiGesture = true;
         }
         return;
     }
@@ -458,6 +462,8 @@ void App::touch(const SDL_TouchFingerEvent& e) {
     if (!dragged || mode == Mode::Title || panel != Panel::None)
         return;
     mouse = {-100, -100};
+    if (editor && multiGesture && !b.down)
+        return;
     if (editor && !b.down && !std::ranges::any_of(spots, [&](auto& spot) { return spot.box.has(a.start); })) {
         if (!painting) {
             editor->begin();
@@ -469,6 +475,8 @@ void App::touch(const SDL_TouchFingerEvent& e) {
         return;
     }
     if (b.down) {
+        if (editor)
+            cam.rotate(vec2(-delta.x, delta.y) * .5f);
         float span = glm::distance(a.at, b.at);
         if (span > 8 && oldSpan > 8) {
             wheelAnchor = (a.at + b.at) * .5f;
@@ -698,7 +706,9 @@ void App::frame(float dt, const string& shot) {
             toolbar();
         }
     }
-    if (panel == Panel::Create || panel == Panel::WorldMenu)
+    if (panel == Panel::Census)
+        census();
+    else if (panel == Panel::Create || panel == Panel::WorldMenu)
         worldDialog();
     else if (panel == Panel::Online)
         onlinePanel();

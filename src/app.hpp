@@ -7,7 +7,7 @@
 #include <string>
 namespace globe {
 enum class Mode { Title, Campaign, Atlas, Sandbox };
-enum class Panel { None, Menu, Help, Ledger, Result, Online, Create, WorldMenu };
+enum class Panel { None, Menu, Help, Ledger, Result, Online, Create, WorldMenu, Census };
 struct Hotspot {
     Box box;
     std::function<void()> fire;
@@ -21,7 +21,7 @@ class App {
         bool down = false;
     };
     Finger fingers[2]{};
-    bool dragged = false;
+    bool dragged = false, multiGesture = false;
     void touch(const SDL_TouchFingerEvent& event);
     Game game;
     Geography map;
@@ -70,6 +70,7 @@ class App {
     void command(Strategy::Command order);
     void inspectWorld();
     void worldDialog();
+    void census();
     void saveWorld();
     void place(int id);
     void selectCell(vec2 lonlat, bool center);
