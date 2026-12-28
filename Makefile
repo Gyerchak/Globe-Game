@@ -26,7 +26,7 @@ GlobeServer: $(SERVER_OBJS)
 	$(CXX) $(NET_FLAGS) $(CXXFLAGS) -MMD -MP -c $< -o $@
 Globe: $(OBJECTS) $(SHADERS) | .data/earth.map
 	$(CXX) $(CXXFLAGS) $(OBJECTS) $(LDLIBS) -o $@
-.data/earth.map: assets/earth/atlas.png assets/earth/land.txt .obj/build-map
+.data/earth.map: assets/earth/atlas.png assets/earth/gebco.png assets/earth/land.txt .obj/build-map
 	@mkdir -p $(@D)
 	.obj/build-map
 .obj/build-map: import/cache.cpp src/render/geography.hpp src/map.hpp src/game/game.hpp src/game/game.cpp

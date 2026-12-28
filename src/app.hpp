@@ -35,7 +35,9 @@ class App {
     bool routes = true, labels = true, hidden = false;
     float relief = 2.9f;
     float width = 1360, height = 768, scale = 1;
-    Uint64 noticeUntil = 0;
+    Uint64 noticeUntil = 0, checkpointAfter = 0;
+    vec2 inset{}, canvas{};
+    void checkpoint();
     bool pointing = false;
     vec2 mouse{-100, -100};
     std::optional<vec2> wheelAnchor;
@@ -71,7 +73,7 @@ class App {
     void inspectWorld();
     void worldDialog();
     void census();
-    void saveWorld();
+    void saveWorld(bool silent = false);
     void place(int id);
     void selectCell(vec2 lonlat, bool center);
     void action(Planet::Action);

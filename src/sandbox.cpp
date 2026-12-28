@@ -67,6 +67,8 @@ void Sandbox::measure() {
 void Sandbox::select(int i) {
     if (i < 0 || i >= Planet::size)
         return;
+    if (selected != i)
+        changed = true;
     selected = i;
     dirty = true;
 }

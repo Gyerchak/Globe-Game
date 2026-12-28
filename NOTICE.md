@@ -21,3 +21,9 @@ Liberation Sans, Charis and DejaVu Sans Mono are distributed with their copyrigh
 Globe uses SDL3, GLM, FreeType, libpng, ZeroMQ and libsodium. Their respective licenses apply.
 
 The Android and iOS builds statically link unmodified [ZeroMQ 4.3.5 source](https://github.com/zeromq/libzmq/releases/download/v4.3.5/zeromq-4.3.5.tar.gz) under MPL 2.0 and [libsodium 1.0.23 source](https://download.libsodium.org/libsodium/releases/libsodium-1.0.23.tar.gz) under the ISC license. The mobile packages include both license texts in the licenses directory.
+
+## Ocean and surface grid
+
+GEBCO Compilation Group (2024), [GEBCO 2024 Grid](https://doi.org/10.5285/1c44ce99-0a0d-5f4f-e063-7086abc0ea0f). The game uses a derived five-arc-minute mean grid. GEBCO combines measured and estimated bathymetry. Resolution and coverage vary. This visualization is for gameplay and must not be used for navigation or safety at sea.
+
+GEBCO, the IHO and the IOC do not endorse this game. The grid is provided as is without a guarantee of accuracy or completeness. See the [GEBCO terms of use](https://www.gebco.net/data-products/gridded-bathymetry/terms-of-use).

@@ -454,14 +454,14 @@ void App::toolbar() {
         ui.rect({0, 0, width, 77}, alpha(ink, 195));
         button({22, 22, 121, 41}, "Main menu", [this] { home(); });
         ui.text(Small, {width - 26, 32}, gpu.fullDetail ? "32K SURVEY" : "8K ATLAS", gold, 1, 2);
-        ui.text(Mono, {width - 26, 57}, "WGS 84", dim, 1);
+        ui.text(Mono, {width - 26, 57}, layer == 3 ? "GEBCO 2024" : "WGS 84", dim, 1);
         ui.text(Body, {width / 2, 40},
                 "Right drag to rotate    /    Wheel to zoom    /    Middle drag to pan    /    H for help",
                 paper, .5);
     }
     panelBox({x - 7, y - 7, 498, 54});
-    const char* maps[] = {"Terrain", "Provinces", "Elevation"};
-    button({x, y, 114, 40}, maps[layer], [this] { layer = (layer + 1) % 3; }, "Switch map layer   [G]");
+    const char* maps[] = {"Terrain", "Provinces", "Elevation", "Seafloor"};
+    button({x, y, 114, 40}, maps[layer], [this] { layer = (layer + 1) % 4; }, "Switch map layer   [G]");
     button(
         {x + 119, y, 83, 40},
         grid == 0   ? "Grid off"

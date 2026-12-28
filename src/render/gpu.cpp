@@ -166,6 +166,7 @@ Gpu::Gpu(SDL_Window* w, Ink& ui, Geography& map, bool debug) : window(w) {
         throw std::runtime_error(cacheError);
     input.read(reinterpret_cast<char*>(map.cells.data()), map.cells.size() * sizeof(Geography::Cell));
     input.read(reinterpret_cast<char*>(map.land.data()), map.land.size());
+    input.read(reinterpret_cast<char*>(map.relief.data()), map.relief.size() * 2);
     if (!input || std::ranges::any_of(map.cells, [&](auto c) {
             return c.port >= map.ports.size() || c.second >= map.ports.size() || c.sea >= std::size(seas);
         }))

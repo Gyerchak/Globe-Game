@@ -6,6 +6,8 @@
 #include <fstream>
 #include <iostream>
 #include <future>
+#include <cmath>
+#include <bit>
 namespace globe {
 namespace {
 std::vector<uint8_t> loadAtlas() {
@@ -83,11 +85,52 @@ void buildLookups(Geography& map, const Game& game) {
                 }
         });
 }
+// GEBCO 2024, 20 x 20 source cells per five-arc-minute mean. The
+// signed metres are biased by 32768 to preserve them in a gray16 PNG.
+void ocean(Geography& map, std::vector<uint8_t>& pixels) {
+    static_assert(std::endian::native == std::endian::little);
+    png_image img{};
+    img.version = PNG_IMAGE_VERSION;
+    if (!png_image_begin_read_from_file(&img, "assets/earth/gebco.png"))
+        throw std::runtime_error(img.message);
+    img.format = PNG_FORMAT_LINEAR_Y;
+    if (img.width != map.reliefW || img.height != map.reliefH) {
+        png_image_free(&img);
+        throw std::runtime_error("Expected a 4320 x 2160 GEBCO grid");
+    }
+    if (!png_image_finish_read(&img, nullptr, map.relief.data(), 0, nullptr))
+        throw std::runtime_error(img.message);
+    // Catch byte order, transfer curve and vertical orientation errors.
+    if (map.elevation({-150, 0}) >= -2500 || map.elevation({86.9f, 28.f}) < 3800 ||
+        map.elevation({21, 52}) <= 0)
+        throw std::runtime_error("Relief sample check failed");
+    for (int y = 0; y < map.atlasH; y++) {
+        float sy = (y + .5f) * map.reliefH / map.atlasH - .5f;
+        int iy = int(std::floor(sy)), top = std::max(0, iy), bottom = std::min(map.reliefH - 1, iy + 1);
+        for (int x = 0; x < map.atlasW; x++) {
+            auto offset = (y * map.atlasW + x) * 4;
+            if (pixels[offset + 2] == 255) {
+                pixels[offset + 1] = 0;
+                continue;
+            }
+            float sx = (x + .5f) * map.reliefW / map.atlasW - .5f;
+            int ix = int(std::floor(sx));
+            int left = (ix + map.reliefW) % map.reliefW, right = (left + 1) % map.reliefW;
+            auto sample = [&](int row) {
+                return std::lerp(float(map.relief[row * map.reliefW + left]),
+                                 float(map.relief[row * map.reliefW + right]), sx - ix);
+            };
+            float depth = 32768.f - std::lerp(sample(top), sample(bottom), sy - iy);
+            pixels[offset + 1] = uint8_t(std::round(std::sqrt(std::clamp(depth / 11000.f, 0.f, 1.f)) * 255));
+        }
+    }
+}
 void bake() {
     auto atlas = std::async(std::launch::async, loadAtlas);
     Geography map;
     buildLookups(map, Game{});
     auto pixels = atlas.get();
+    ocean(map, pixels);
     for (int y = 0; y < map.h; y++)
         for (int x = 0; x < map.w; x++) {
             auto p = &pixels[((y * 4 + 2) * map.atlasW + x * 4 + 2) * 4];
@@ -104,6 +147,7 @@ void bake() {
     };
     write(map.cells);
     write(map.land);
+    write(map.relief);
     write(pixels);
     file.close();
     std::filesystem::rename(tmp, map.path);

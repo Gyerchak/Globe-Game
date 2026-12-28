@@ -32,7 +32,7 @@ App::App(SDL_Window* w, bool debug, bool test, net::Path root)
 }
 App::~App() {
     if (sim && sim->changed && !quiet)
-        saveWorld();
+        saveWorld(true);
     if (!quiet)
         settings(true);
     if (audio)
@@ -100,8 +100,14 @@ void App::world() {
     wheelAnchor.reset();
 }
 void App::home() {
-    if (sim && sim->changed && !quiet)
+    if (sim && sim->changed && !quiet) {
         saveWorld();
+        if (sim->changed) {
+            sim->planet.speed = 15;
+            panel = Panel::None;
+            return;
+        }
+    }
     editor.reset();
     sim.reset();
     leaveRoom();
@@ -281,7 +287,7 @@ void App::key(SDL_Keycode k) {
             grid = !grid;
         if (k == SDLK_G) {
             sim->layer = (sim->layer + 1) % 5;
-            sim->dirty = true;
+            sim->dirty = sim->changed = true;
         }
         if (k == SDLK_F5)
             saveWorld();
@@ -348,7 +354,7 @@ void App::key(SDL_Keycode k) {
     if (k == SDLK_L)
         gridMode();
     if (k == SDLK_G)
-        layer = (layer + 1) % 3;
+        layer = (layer + 1) % 4;
     if (k == SDLK_T)
         routes = !routes;
     if (k == SDLK_N)
@@ -416,7 +422,7 @@ void App::click(int count) {
     }
 }
 void App::touch(const SDL_TouchFingerEvent& e) {
-    auto p = vec2(e.x * width, e.y * height);
+    auto p = vec2(e.x, e.y) * canvas - inset;
     auto& a = fingers[0];
     auto& b = fingers[1];
     if (e.type == SDL_EVENT_FINGER_DOWN) {
@@ -509,7 +515,7 @@ void App::event(const SDL_Event& e) {
         mouse = {-100, -100};
         break;
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
-        mouse = vec2(e.button.x, e.button.y) / scale;
+        mouse = vec2(e.button.x, e.button.y) / scale - inset;
         if (e.button.button == SDL_BUTTON_LEFT) {
             if (editor && cam.pick(mouse) &&
                 !std::ranges::any_of(spots, [&](auto& spot) { return spot.box.has(mouse); })) {
@@ -526,7 +532,7 @@ void App::event(const SDL_Event& e) {
         }
         break;
     case SDL_EVENT_MOUSE_MOTION: {
-        mouse = vec2(e.motion.x, e.motion.y) / scale;
+        mouse = vec2(e.motion.x, e.motion.y) / scale - inset;
         if (panel != Panel::None || mode == Mode::Title)
             break;
         if (editor && painting && (e.motion.state & SDL_BUTTON_LMASK)) {
@@ -621,6 +627,8 @@ string App::location() const {
     string name = grid == 2         ? format("{} #{}", map.isLand(hex) ? "Land" : "Sea", hex.id())
                   : cell.land > 127 ? game.ports[cell.port].name + " region"
                                     : string(seas[cell.sea].name);
+    if (layer == 3)
+        name = format("GEBCO  {:+} m", map.elevation(ll));
     return format("{}   /   {:.2f}{}  {:.2f}{}", name, std::abs(ll.y), ll.y >= 0 ? 'N' : 'S', std::abs(ll.x),
                   ll.x >= 0 ? 'E' : 'W');
 }
@@ -629,9 +637,16 @@ void App::frame(float dt, const string& shot) {
     SDL_GetWindowSize(window, &w, &h);
     if (w < 1 || h < 1)
         return;
-    scale = std::min(w / 1210.f, h / 754.f);
-    width = w / scale;
-    height = h / scale;
+    SDL_Rect safe{0, 0, w, h};
+#if defined(SDL_PLATFORM_ANDROID) || defined(SDL_PLATFORM_IOS)
+    if (!SDL_GetWindowSafeArea(window, &safe) || safe.w <= 0 || safe.h <= 0)
+        safe = {0, 0, w, h};
+#endif
+    scale = std::min(safe.w / 1210.f, safe.h / 754.f);
+    inset = vec2(safe.x, safe.y) / scale;
+    canvas = vec2(w, h) / scale;
+    width = safe.w / scale;
+    height = safe.h / scale;
     if (noticeUntil && SDL_GetTicks() >= noticeUntil)
         noticeUntil = 0;
     move(dt);
@@ -657,6 +672,8 @@ void App::frame(float dt, const string& shot) {
     } else if (sim) {
         if (panel == Panel::None)
             sim->update(dt);
+        if (sim->changed && sim->planet.ticks && SDL_GetTicks() >= checkpointAfter)
+            checkpoint();
         if (sim->dirty) {
             paintWorld(sim->planet, sim->layer, sim->pixels, sim->selected);
             gpu.putMap(sim->pixels);
@@ -664,9 +681,12 @@ void App::frame(float dt, const string& shot) {
         }
     }
     Scene scene{};
-    scene.screen = {width, height, 0, 0};
-    scene.lens = {cam.center, cam.focal, cam.altitude};
-    scene.display = {sim ? 3 : layer, grid, relief, sim && !editor ? sim->layer + (sim->earth ? 8 : 0) : 0};
+    scene.screen = {canvas, 0, 0};
+    scene.lens = {cam.center + inset, cam.focal, cam.altitude};
+    scene.display = {sim          ? 3
+                     : layer == 3 ? 4
+                                  : layer,
+                     grid, relief, sim && !editor ? sim->layer + (sim->earth ? 8 : 0) : 0};
     scene.east = {cam.east, 0};
     scene.north = {cam.north, 0};
     scene.outward = {cam.out, 0};
@@ -742,6 +762,9 @@ void App::frame(float dt, const string& shot) {
         SDL_SetCursor(hover ? pointer : normalCursor);
         pointing = hover;
     }
+    if (inset.x || inset.y)
+        for (auto& vertex : ui.vertices)
+            vertex.p += inset;
     gpu.draw(scene, cam, ui, shot);
 }
 } // namespace globe

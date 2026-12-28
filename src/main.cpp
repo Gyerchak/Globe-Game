@@ -50,6 +50,13 @@ void App::sample(string_view view) {
     } else if (view == "andes") {
         home();
         choice = 5;
+    } else if (view == "seafloor") {
+        atlas();
+        layer = 3;
+        cam.lon = -31;
+        cam.lat = 15;
+        cam.altitude = cam.target = 1.38f;
+        mouse = {width * .53f, height * .6f};
     } else if (view == "atlas")
         atlas();
     else if (view == "survey" || view == "hex") {
@@ -185,6 +192,8 @@ void App::smoke() {
     key(SDLK_ESCAPE);
     frame(.016f);
     key(SDLK_ESCAPE);
+    require(map.elevation({-150, 0}) < -2500 && map.elevation({86.9f, 28.f}) > 3800,
+            "GEBCO orientation and units");
     require(map.isLand(Hex::at({21.01f, 52.23f})) && !map.isLand(Hex::at({-147.f, 0.f})),
             "land and ocean masks");
     // Exercise reuse, invalidation, wrapped reads, and near-pole clamping.
@@ -204,7 +213,7 @@ void App::smoke() {
             frame(.016f);
         }
     }
-    for (auto view : {"survey", "hex", "atlas", "trade", "world", "title"}) {
+    for (auto view : {"survey", "hex", "atlas", "seafloor", "trade", "world", "title"}) {
         sample(view);
         frame(.016f);
     }
@@ -306,11 +315,14 @@ std::filesystem::path gamePaths(bool test) {
     std::string expected(version), current;
     SDL_free(version);
     std::getline(std::ifstream(data / ".data/installed"), current);
-    if (current != expected || !fs::exists(data / ".data/earth.map")) {
-        for (auto name :
-             {".data/earth.map", ".shaders/planet.frag.spv", ".shaders/planet.vert.spv",
-              ".shaders/ui.frag.spv", ".shaders/ui.vert.spv", "assets/fonts/Regular.ttf",
-              "assets/fonts/Bold.ttf", "assets/fonts/Serif.ttf", "assets/fonts/Mono.ttf", ".data/installed"})
+    constexpr const char* files[] = {".data/earth.map",          ".shaders/planet.frag.spv",
+                                     ".shaders/planet.vert.spv", ".shaders/ui.frag.spv",
+                                     ".shaders/ui.vert.spv",     "assets/fonts/Regular.ttf",
+                                     "assets/fonts/Bold.ttf",    "assets/fonts/Serif.ttf",
+                                     "assets/fonts/Mono.ttf",    ".data/installed"};
+    if (current != expected ||
+        std::ranges::any_of(files, [&](auto name) { return !fs::exists(data / name); })) {
+        for (auto name : files)
             extract(name);
     }
     fs::current_path(data);

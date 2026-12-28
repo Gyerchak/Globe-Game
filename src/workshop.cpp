@@ -159,6 +159,7 @@ void App::command(Strategy::Command order) {
     if (error.empty()) {
         message(sim->strategy.event);
         sound(true);
+        checkpoint();
     } else
         message(error);
 }

@@ -155,13 +155,25 @@ void main() {
     float daylight=clamp(.65+.37*dot(n,normalize(outward.xyz+1.05*north.xyz-.92*east.xyz)),.35,1.);
     vec3 ocean=vec3(0.);
     if(land<1.){
-        vec3 deep=vec3(.027,.127,.208);
-        ocean=mix(deep,vec3(.045,.273,.388),pow(1.-a.g,2.));
-        ocean+=vec3(.08,.25,.24)*exp(-a.g*24.);
-        ocean+=vec3(.018,.035,.038)*noise(uv*vec2(350,175));
+        // The build stores sqrt(depth metres / 11000) for extra shelf precision.
+        float m=a.g*a.g*11000.;
+        vec2 shift=exp2(lod)/res;
+        float slope=textureLod(terrain,uv-shift,lod).g-textureLod(terrain,uv+shift,lod).g;
+        vec3 shelf=vec3(.068,.45,.53),oceanic=vec3(.029,.213,.32),trench=vec3(.012,.051,.121);
+        ocean=mix(shelf,oceanic,smoothstep(0.,1750.,m));
+        ocean=mix(ocean,trench,smoothstep(1500.,7400.,m));
+        if(display.x==4.){
+            ocean=mix(vec3(.48,.92,.82),vec3(.035,.48,.64),smoothstep(0.,1800.,m));
+            ocean=mix(ocean,vec3(.03,.16,.39),smoothstep(900.,5400.,m));
+            ocean=mix(ocean,vec3(.048,.025,.17),smoothstep(5100.,8900.,m));
+        }
+        ocean*=1.+clamp(slope*display.z*1.6,-.38,.47);
+        ocean+=vec3(.012,.022,.023)*noise(uv*vec2(350,175));
     }
     vec3 col=ocean;
-    if (display.x==2.) {
+    if(display.x==4.){
+        col=mix(ocean,mix(vec3(.22,.255,.24),vec3(.79,.76,.61),h),land);
+    }else if (display.x==2.) {
         col=mix(ocean,mix(vec3(.135,.335,.30),vec3(1.,.86,.58),h),land);
     } else if(land>.001) {
         float grain=noise(uv*vec2(190.,95.))*.65+noise(uv*vec2(720.,360.))*.35;

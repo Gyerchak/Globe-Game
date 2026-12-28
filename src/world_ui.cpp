@@ -52,14 +52,21 @@ void App::createWorld(bool resume) {
     hidden = false;
     grid = layer = 0;
     noticeUntil = 0;
+    checkpointAfter = SDL_GetTicks() + 30000;
     place(sim->selected);
 }
-void App::saveWorld() {
+void App::checkpoint() {
+    if (!quiet && !editor && sim && sim->changed)
+        saveWorld(true);
+}
+void App::saveWorld(bool silent) {
     if (!sim || quiet)
         return;
+    checkpointAfter = SDL_GetTicks() + 30000;
     if (sim->save(storage / "saves/world.sav")) {
         sim->changed = false;
-        message("World saved");
+        if (!silent)
+            message("World saved");
     } else
         message("World save failed");
 }
@@ -102,6 +109,7 @@ void App::action(Planet::Action order) {
     if (error.empty()) {
         message(format("{}   /   {} gold spent", Planet::name(order), Planet::cost(order)));
         sound(true);
+        checkpoint();
     } else
         message(error);
 }
@@ -115,6 +123,7 @@ void App::changeSpeed(int delta) {
         p.speed = p.speed == 15 ? sim->rate : 15;
     else {
         sim->rate = std::clamp(sim->rate + delta, 0, 14);
+        sim->changed = true;
         if (p.speed != 15)
             p.speed = sim->rate;
     }
@@ -371,7 +380,7 @@ void App::inspectWorld() {
             {bar + 106 * i, height - 67, 101, 41}, layers[i],
             [this, i] {
                 sim->layer = i;
-                sim->dirty = true;
+                sim->dirty = sim->changed = true;
             },
             {}, i == s.layer);
     button({bar + 531, height - 67, 54, 41}, "-", [this] { cam.zoom(.38f); });

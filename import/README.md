@@ -38,3 +38,14 @@ TMPDIR="$PWD/.obj" g++ -O3 -std=c++23 import/provinces.cpp -o .obj/provinces
 ```
 
 The importer checks coverage and rejects duplicate or out-of-range IDs. It writes one land range per line with first ID and length. Every other ID is sea. The 6,309 by 3,643 grid includes the old generator's padding. The display calculates hex geometry in the original 65,536 by 32,768 space. A hex touching land counted as land in the original classification. It can span both sides of today's rendered shore.
+
+## Ocean relief
+
+The game uses the [GEBCO 2024 surface grid](https://doi.org/10.5285/1c44ce99-0a0d-5f4f-e063-7086abc0ea0f). The repository includes the reduced grid. A normal build does not need GDAL or the original 7 GiB file.
+
+To regenerate the data from a local copy with GDAL, use `bash import/ocean.sh /path/to/GEBCO_2024.nc`. This replaces `assets/earth/gebco.png`. Run `make` afterwards.
+
+- The source covers 86,400 × 43,200 cells. GDAL averages 20 × 20 blocks and outputs 4,320 × 2,160 north-first samples.
+- The 16-bit PNG uses an unsigned bias of 32,768. Subtract it to recover the signed grid elevation in meters. The loader checks a Pacific site, the Himalayas and a Polish lowland.
+- The build retains the original atlas's height and coverage channels. It replaces the distance approximation in the GPU copy of the green channel with a square-root encoding of depths from 0 to 11,000 m, interpolated from the new grid. The cursor reads signed values from the separate 16-bit array. A mixed coastal sample may differ from the higher-resolution shoreline.
+- GEBCO bathymetry includes estimates. This derived product must not be used for marine navigation. See [NOTICE](../NOTICE.md).
