@@ -338,7 +338,7 @@ int Game::price(int f, int p, Order id) const {
     case Order::Fleet:
         return nations[f].fleet == fleetMax - 1 ? 15 : 30;
     case Order::Pact:
-        return 35;
+        return offers[ports[p].owner][f] ? 0 : 35;
     case Order::Break:
         return 0;
     case Order::Research:
@@ -388,7 +388,10 @@ std::vector<Action> Game::orders(int p) const {
             add(Order::Attack, "Attack (-2 ships)", blocked);
             if (pact(human, f))
                 add(Order::Break, "Break pact");
-            else
+            else if(players & (1u<<f)){
+                if(offers[human][f]) add(Order::Break,"Withdraw offer");
+                else add(Order::Pact,offers[f][human]?"Accept pact":"Offer trade pact",agreements[human][f]<0?"Truce this year":"");
+            }else
                 add(Order::Pact, "Trade pact (+4/yr)", agreements[human][f] < 0 ? "Truce this year" : "");
         }
     }
@@ -459,6 +462,19 @@ void Game::execute(int f, int p, Order id, int cost) {
         break;
     case Order::Pact:
     case Order::Break:
+        if(players&(1u<<other)){
+            if(id==Order::Pact && !offers[other][f]){
+                offers[f][other]=true;
+                note(n.name+" offered a pact to "+nations[other].name);
+                break;
+            }
+            if(id==Order::Break && offers[f][other]){
+                offers[f][other]=false;
+                note(n.name+" withdrew its offer");
+                break;
+            }
+            offers[other][f]=offers[f][other]=false;
+        }
         agreements[other][f] = agreements[f][other] = id == Order::Pact ? 1 : -1;
         if (f == human)
             note((id == Order::Pact ? "Trading with " : "Pact ended: ") + nations[other].name);
@@ -540,7 +556,7 @@ void Game::finish() {
     for (const auto& port : ports) {
         if (port.owner >= 0 && port.owner < int(nations.size()))
             scores[port.owner].add(port);
-        humanAlive |= port.owner == human;
+        humanAlive |= players ? (port.owner>=0 && (players & (1u<<port.owner)))!=0 : port.owner==human;
     }
 
     int leader = 0;
@@ -565,7 +581,7 @@ void Game::endTurn() {
         return;
     history.push_back(-1);
     for (int i = 0; i < int(nations.size()); ++i)
-        if (i != human && !over)
+        if (i != human && !(players & (1u<<i)) && !over)
             ai(i);
     if (over)
         return;
@@ -606,6 +622,7 @@ std::string encode(int human, const std::vector<int>& history) {
 }
 } // namespace
 bool Game::save(const std::filesystem::path& path) const {
+    if(players)return false;
     auto tmp = path;
     tmp += ".tmp";
     std::ofstream out(tmp, std::ios::binary | std::ios::trunc);

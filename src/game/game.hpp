@@ -53,9 +53,13 @@ class Game {
     bool load(const std::filesystem::path& path);
 
   private:
+    friend class Match;
+    // Zero retains the original solo turn and save rules.
+    unsigned players=0;
     std::vector<int> history;
     static constexpr int factionCount = 6;
     int agreements[factionCount][factionCount]{};
+    bool offers[factionCount][factionCount]{};
     int route(int faction, int port) const;
     void routes(int faction, std::vector<int>& levels) const;
     int contractDue() const;
