@@ -1,0 +1,21 @@
+# Globe · Credits and terms
+
+Globe's code is distributed under the MIT license in LICENSE. The following terms apply to the adapted Earth data and to the game images based on it.
+
+## Earth data
+
+The terrain atlas, shoreline classes and survey layers derive from the project's Copernicus GLO-30 mosaics. They have been resampled and stylized for this game.
+
+produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.
+
+The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-30.
+
+Redistribution or communication of these layers is subject to the same obligations in Article 6 of the [Copernicus WorldDEM-30 licence](https://documentation.dataspace.copernicus.eu/APIs/SentinelHub/Data/DEM/resources/license/License-COPDEM-30.pdf). Retain these notices and require subsequent distributors to do the same. This independent game has no official endorsement.
+
+## Fonts
+
+Liberation Sans, Charis and DejaVu Sans Mono are distributed with their copyright and license texts in assets/fonts. The files are unmodified. The filenames used by the game identify the roles of the fonts.
+
+## Runtime
+
+Desktop builds use SDL3, GLM, FreeType, libpng, ZeroMQ and libsodium. Their respective licenses apply. Some mobile builds use the offline campaign. The game has no dependency on any other game's art or data.

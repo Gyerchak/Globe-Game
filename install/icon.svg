@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<defs>
+<radialGradient id="ocean" cx=".35" cy=".2" r=".75"><stop stop-color="#297c89"/><stop offset="1" stop-color="#0b2232"/></radialGradient>
+<linearGradient id="brass" x2=".8" y2="1"><stop stop-color="#fff3c8"/><stop offset=".55" stop-color="#eec582"/><stop offset="1" stop-color="#a36d36"/></linearGradient>
+<path id="point" d="M512 46 578 430 512 512 446 430Z" fill="url(#brass)"/>
+<path id="facet" d="M512 46 512 512 446 430Z" fill="#915b30"/>
+<g id="arm"><use href="#point"/><use href="#facet"/></g>
+<g id="rose"><use href="#arm"/><use href="#arm" transform="rotate(90 512 512)"/><use href="#arm" transform="rotate(180 512 512)"/><use href="#arm" transform="rotate(270 512 512)"/></g>
+</defs>
+<rect width="1024" height="1024" fill="#061522"/>
+<circle cx="512" cy="512" r="362" fill="url(#ocean)" stroke="url(#brass)" stroke-width="23"/>
+<g fill="none" stroke="#66c9bd" stroke-width="10" opacity=".8"><ellipse cx="512" cy="512" rx="217" ry="348"/><ellipse cx="512" cy="512" rx="348" ry="192"/><circle cx="512" cy="512" r="332" stroke-width="5"/></g>
+<circle cx="512" cy="512" r="397" stroke="#eac887" stroke-width="12" stroke-dasharray="4 22" fill="none"/>
+<use href="#rose" transform="translate(128 128) scale(.75) rotate(45 512 512)"/><use href="#rose"/>
+<circle cx="512" cy="512" r="95" fill="#0b2434" stroke="url(#brass)" stroke-width="15"/>
+<path d="M444 532H580L550 563H474ZM502 441V519H453ZM516 460V519H565Z" fill="#72dfcd"/>
+</svg>
