@@ -34,9 +34,14 @@ case $mode in
         tar -xzf "$cache/$file" --strip-components=1 -C "$dir"
         mkdir -p "$HOME/.local/bin"
         for program in globe globe-server; do
-            ln -sfn "$dir/$program" "$HOME/.local/bin/$program"
+            link="$HOME/.local/bin/$program"
+            if [[ -e $link || -L $link ]]; then
+                [[ -L $link && $(readlink "$link") == "$HOME/.local/opt/globe."*/"$program" ]] ||
+                    { echo "Keeping existing $link. Run $dir/$program instead." >&2; continue; }
+            fi
+            ln -sfnT "$dir/$program" "$link"
         done
-        echo "Installed in $dir. Run $HOME/.local/bin/globe."
+        echo "Installed in $dir. Run $dir/globe."
         exit 0 ;;
     container|server)
         image=globe-$version-container-linux-x86_64.tar.gz

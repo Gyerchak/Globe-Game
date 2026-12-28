@@ -282,7 +282,7 @@ int main(int argc, char** argv) {
                 frames = std::clamp(std::stoi(argv[++i]), 50, 5000);
             else if (a == "--capture" && i + 2 < argc) {
                 view = argv[++i];
-                shot = std::filesystem::absolute(argv[++i]);
+                shot = std::filesystem::absolute(argv[++i]).string();
             } else if (a == "--size" && i + 2 < argc) {
                 w = std::clamp(std::stoi(argv[++i]), 960, 7680);
                 h = std::clamp(std::stoi(argv[++i]), 540, 4320);

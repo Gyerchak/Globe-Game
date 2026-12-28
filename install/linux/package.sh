@@ -11,12 +11,14 @@ name=globe-$version-linux
 stage=$work/$name
 mkdir -p "$stage"/{.data,.shaders,assets,lib,licenses}
 install -m755 Globe GlobeServer "$stage/"
-install -m644 .data/earth.map "$stage/.data/"
-touch "$stage/.data/installed"
+install -m644 .data/{earth.map,installed} "$stage/.data/"
 install -m644 .shaders/{planet,ui}.{vert,frag}.spv "$stage/.shaders/"
 cp -R assets/fonts "$stage/assets/"
 for font in Regular Bold Mono Serif; do test -s "$stage/assets/fonts/$font.ttf"; done
 install -m644 LICENSE NOTICE.md install/icon.png "$stage/"
+if [[ -f /tmp/globe-sdl/LICENSE.txt ]]; then
+    install -m644 /tmp/globe-sdl/LICENSE.txt "$stage/licenses/SDL3.txt"
+fi
 printf '%s\n' "$version" > "$stage/VERSION"
 ln -s Globe "$stage/globe"
 ln -s GlobeServer "$stage/globe-server"

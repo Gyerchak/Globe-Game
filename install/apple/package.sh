@@ -54,7 +54,7 @@ if [[ $platform == ios ]]; then
     cp "$deps/freetype-src/docs/FTL.TXT" "$app/FreeType.txt"
     cp "$deps/libpng-src/LICENSE" "$app/libpng.txt"
     cp "$deps/glm-src/copying.txt" "$app/GLM.txt"
-    lipo -verify_arch arm64 "$app/Globe"
+    lipo "$app/Globe" -verify_arch arm64
     if codesign -d "$app/Globe" 2>/dev/null; then
         codesign --remove-signature "$app/Globe"
     fi
