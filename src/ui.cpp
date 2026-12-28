@@ -576,7 +576,7 @@ void App::overlay() {
         section(333, "PRESTIGE",
                 {"Port +6     New good +3     Market +3     Fort or ship +1     Navigation +5     Trade pact "
                  "+8"});
-#ifdef GLOBE_OFFLINE
+#if defined(GLOBE_OFFLINE) || defined(SDL_PLATFORM_ANDROID) || defined(SDL_PLATFORM_IOS)
         section(398, "TOUCH CONTROLS",
                 {"Tap a port or its name to select it. Tap Locate to center the view.",
                  "Drag one finger to rotate the world. Pinch with two fingers to zoom.",

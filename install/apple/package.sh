@@ -13,7 +13,8 @@ options=()
 case "$platform" in
     ios)
         minimum=17.0
-        options=(-DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_POLICY_VERSION_MINIMUM=3.5)
+        bash install/mobile-net.sh ios "$out/network"
+        options=(-DGLOBE_NET="$out/network/prefix" -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_POLICY_VERSION_MINIMUM=3.5)
         msl+=(--msl-ios)
         stage="$out/Payload"
         contents="$stage/Globe.app"
@@ -50,6 +51,7 @@ plutil -lint "$contents/Info.plist"
 
 if [[ $platform == ios ]]; then
     deps="$build/_deps"
+    cp -R "$out/network/prefix/licenses" "$app/"
     cp "$deps/sdl-src/LICENSE.txt" "$app/SDL.txt"
     cp "$deps/freetype-src/docs/FTL.TXT" "$app/FreeType.txt"
     cp "$deps/libpng-src/LICENSE" "$app/libpng.txt"

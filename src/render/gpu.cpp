@@ -97,6 +97,7 @@ SDL_GPUGraphicsPipeline* Gpu::pipeline(bool ui) {
         return check(SDL_CreateGPUShader(dev, &info));
     };
     SDL_GPUGraphicsPipelineCreateInfo p{};
+    p.rasterizer_state.enable_depth_clip = true;
     p.vertex_shader = shader(false);
     p.fragment_shader = shader(true);
     SDL_GPUColorTargetDescription color{};
@@ -124,7 +125,24 @@ SDL_GPUGraphicsPipeline* Gpu::pipeline(bool ui) {
     return check(result);
 }
 Gpu::Gpu(SDL_Window* w, Ink& ui, Geography& map, bool debug) : window(w) {
+#ifdef SDL_PLATFORM_ANDROID
+    // No indirect draws, clip distances, anisotropic filtering or depth
+    // clamping are used. Avoid making these optional phone features mandatory.
+    auto props = SDL_CreateProperties();
+    SDL_SetStringProperty(props, SDL_PROP_GPU_DEVICE_CREATE_NAME_STRING, driver);
+    SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_DEBUGMODE_BOOLEAN, debug);
+    SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_SPIRV_BOOLEAN, true);
+    for (auto option : {SDL_PROP_GPU_DEVICE_CREATE_FEATURE_CLIP_DISTANCE_BOOLEAN,
+                        SDL_PROP_GPU_DEVICE_CREATE_FEATURE_DEPTH_CLAMPING_BOOLEAN,
+                        SDL_PROP_GPU_DEVICE_CREATE_FEATURE_INDIRECT_DRAW_FIRST_INSTANCE_BOOLEAN,
+                        SDL_PROP_GPU_DEVICE_CREATE_FEATURE_ANISOTROPY_BOOLEAN})
+        SDL_SetBooleanProperty(props, option, false);
+    dev = SDL_CreateGPUDeviceWithProperties(props);
+    SDL_DestroyProperties(props);
+    check(dev);
+#else
     dev = check(SDL_CreateGPUDevice(shaderFormat, debug, driver));
+#endif
     check(SDL_ClaimWindowForGPUDevice(dev, w));
     format = SDL_GetGPUSwapchainTextureFormat(dev, w);
     name = SDL_GetStringProperty(SDL_GetGPUDeviceProperties(dev), SDL_PROP_GPU_DEVICE_NAME_STRING, "GPU");

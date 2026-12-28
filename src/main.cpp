@@ -362,6 +362,7 @@ int main(int argc, char** argv) {
         } cleanup;
         auto storage = globe::gamePaths(test);
         SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
+        SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");
 #ifdef __APPLE__
         SDL_WindowFlags flags = SDL_WINDOW_METAL;
 #else

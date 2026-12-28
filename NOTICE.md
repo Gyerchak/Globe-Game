@@ -18,4 +18,6 @@ Liberation Sans, Charis and DejaVu Sans Mono are distributed with their copyrigh
 
 ## Runtime
 
-Desktop builds use SDL3, GLM, FreeType, libpng, ZeroMQ and libsodium. Their respective licenses apply. Some mobile builds use the offline campaign. The game has no dependency on any other game's art or data.
+Globe uses SDL3, GLM, FreeType, libpng, ZeroMQ and libsodium. Their respective licenses apply.
+
+The Android and iOS builds statically link unmodified [ZeroMQ 4.3.5 source](https://github.com/zeromq/libzmq/releases/download/v4.3.5/zeromq-4.3.5.tar.gz) under MPL 2.0 and [libsodium 1.0.23 source](https://download.libsodium.org/libsodium/releases/libsodium-1.0.23.tar.gz) under the ISC license. The mobile packages include both license texts in the licenses directory.

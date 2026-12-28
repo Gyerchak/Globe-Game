@@ -28,9 +28,9 @@ jobs:
         run: tar -xzf data.tar.gz
       - name: Build tools and desktop libraries
         run: |
-          brew install ninja spirv-cross
+          brew install ninja spirv-cross pkgconf
           if [[ "${{ matrix.platform }}" == macos ]]; then
-            brew install pkgconf sdl3 glm freetype libpng zeromq libsodium dylibbundler
+            brew install sdl3 glm freetype libpng zeromq libsodium dylibbundler
           fi
       - name: Compile, package and verify
         env:

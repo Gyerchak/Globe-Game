@@ -3,7 +3,8 @@
 set -euo pipefail
 work=$(realpath -m "${1:?expected a build directory}")
 ndk=${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:?Android NDK r28+ required}}
-cmake -S install/android -B "$work/build" -G Ninja \
+bash install/mobile-net.sh android "$work/network"
+cmake -DGLOBE_NET="$work/network/prefix" -S install/android -B "$work/build" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" \
     -DCMAKE_CXX_SCAN_FOR_MODULES=OFF -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
     -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26 -DANDROID_STL=c++_static \
@@ -19,6 +20,7 @@ app="$work/app/src/main"
 cp -R "$template/app/src/main/java" "$app/"
 mkdir -p "$app/assets" "$app/jniLibs/arm64-v8a"
 tar -xzf data.tar.gz -C "$app/assets"
+cp -R "$work/network/prefix/licenses" "$app/assets/"
 llvm="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
 for lib in libmain.so libSDL3.so; do
     "$llvm/llvm-strip" --strip-unneeded \

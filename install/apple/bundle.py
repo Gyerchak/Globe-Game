@@ -19,6 +19,7 @@ def populate(platform, version, minimum, app):
         contents = app
         info.update(CFBundleSupportedPlatforms=["iPhoneOS"], MinimumOSVersion=minimum,
                     LSRequiresIPhoneOS=True, UIDeviceFamily=[1, 2],
+                    NSLocalNetworkUsageDescription="Host a Globe match or connect to a nearby host.",
                     UIRequiredDeviceCapabilities=["arm64", "metal"],
                     UISupportedInterfaceOrientations=["UIInterfaceOrientationLandscapeLeft",
                                                       "UIInterfaceOrientationLandscapeRight"],
