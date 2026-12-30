@@ -52,7 +52,17 @@ validate: $(SHADERS)
 test-server: GlobeServer .obj/online-tests
 	.obj/online-tests .obj
 	sh tests/dedicated.sh
-.obj/planet-tests: tests/planet.cpp src/planet.cpp src/world_map.cpp src/sandbox.cpp src/strategy.cpp src/strategy.hpp src/planet.hpp src/sandbox.hpp src/world_map.hpp src/render/geography.hpp | .data/earth.map
+WORLD_SOURCES := $(foreach type,planet world_map sandbox strategy society dynasty provinces dispatch,src/$(type).cpp src/$(type).hpp) src/render/geography.hpp
+.obj/planet-tests: tests/planet.cpp $(WORLD_SOURCES) | .data/earth.map
+	@mkdir -p $(@D)
+	$(CXX) -Isrc -std=c++23 -O2 -Wall -Wextra $(filter %.cpp,$^) -o $@
+.obj/dispatch-tests: tests/dispatch.cpp $(WORLD_SOURCES)
+	@mkdir -p $(@D)
+	$(CXX) -Isrc -std=c++23 -O2 -Wall -Wextra $(filter %.cpp,$^) -o $@
+.obj/realm-tests: tests/realm.cpp $(WORLD_SOURCES) | .data/earth.map
+	@mkdir -p $(@D)
+	$(CXX) -Isrc -std=c++23 -O2 -Wall -Wextra $(filter %.cpp,$^) -o $@
+.obj/dynasty-tests .obj/society-tests .obj/provinces-tests: .obj/%-tests: tests/%.cpp src/%.cpp src/%.hpp src/planet.cpp src/planet.hpp
 	@mkdir -p $(@D)
 	$(CXX) -Isrc -std=c++23 -O2 -Wall -Wextra $(filter %.cpp,$^) -o $@
 .obj/editor-tests: tests/editor.cpp src/editor.cpp src/editor.hpp src/planet.cpp src/planet.hpp
@@ -61,7 +71,12 @@ test-server: GlobeServer .obj/online-tests
 .obj/strategy-tests: tests/strategy.cpp src/strategy.cpp src/strategy.hpp src/planet.cpp src/planet.hpp
 	@mkdir -p $(@D)
 	$(CXX) -Isrc -std=c++23 -O2 -Wall -Wextra $(filter %.cpp,$^) -o $@
-test: validate .obj/sim-tests .obj/map-tests .obj/planet-tests .obj/editor-tests .obj/strategy-tests test-server
+test: validate .obj/dispatch-tests .obj/realm-tests .obj/dynasty-tests .obj/society-tests .obj/provinces-tests .obj/sim-tests .obj/map-tests .obj/planet-tests .obj/editor-tests .obj/strategy-tests test-server
+	.obj/dispatch-tests
+	.obj/realm-tests
+	.obj/dynasty-tests
+	.obj/society-tests
+	.obj/provinces-tests
 	.obj/editor-tests .obj
 	.obj/strategy-tests
 	.obj/planet-tests

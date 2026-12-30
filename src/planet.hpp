@@ -53,6 +53,7 @@ struct Planet {
     int age, core, radius; // 0..100 procedural terrain controls
     int speed = 15;        // 0..14 slow to fast, 15 paused
     std::uint64_t ticks = 0;
+    bool managedMigration = false; // Historical replays use route-only migration.
     int migrants = 0; // people relocated in the last month
     explicit Planet(std::uint32_t seed = 1, int seaLevel = 126, std::span<const std::uint8_t> heights = {},
                     int age = 50, int core = 50, int radius = 50);
@@ -69,6 +70,8 @@ struct Planet {
         int mean, moisture, coast, altitude;
     };
     std::vector<Climate> climate;
+    std::vector<std::int8_t> fronts;
+    std::uint32_t frontSeed = 0;
     int remainder = 0;
     void terrain(std::span<const std::uint8_t>);
     void drain();

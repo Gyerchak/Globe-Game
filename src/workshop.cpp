@@ -215,7 +215,7 @@ void App::strategyUI() {
         button(
             {l + 12 + (i % 2) * 104.f, top + 114 + 42.f * (i / 2), 99, 36}, label,
             [this, id] { command(id); }, reason.empty() ? advice[i] : string_view(reason), false,
-            reason.empty() && p.ticks < Sandbox::limit);
+            reason.empty() && p.ticks < sim->limit);
     }
     auto synopsis = gameState.enemy >= 0
                         ? format("War with {}   {:+}", p.countries[gameState.enemy].name, gameState.score)

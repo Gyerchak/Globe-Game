@@ -1,6 +1,10 @@
 #pragma once
 #include "planet.hpp"
 #include "strategy.hpp"
+#include "dynasty.hpp"
+#include "society.hpp"
+#include "provinces.hpp"
+#include "dispatch.hpp"
 #include <filesystem>
 #include <memory>
 #include <array>
@@ -16,6 +20,28 @@ struct Sandbox {
     std::vector<uint8_t> original;
     Planet planet;
     Strategy strategy;
+    Dynasty dynasty;
+    Society society;
+    Provinces provinces;
+    // v1/v2 use year one and their original 100-year horizon.
+    int opening = 0, crown = 0, netGold = 0;
+    int year() const { return opening ? opening + int(planet.ticks / Planet::year) : planet.date().year; }
+    bool grand() const { return opening != 0; }
+    bool canChoose() const { return grand() && planet.ticks == 0 && moves.empty(); }
+    void choose(int country);
+    enum class Office : int { Society = 40, Court = 60, Province = 80, Decision = 100 };
+    std::string decree(Office office, int index);
+    Dispatch petition;
+    std::string dispatch;
+    struct Record {
+        int year, month;
+        std::string text;
+        bool operator==(const Record&) const = default;
+    };
+    std::vector<Record> chronicle;
+    void record(std::string text);
+    void council();
+    void monthly();
     void step(uint64_t ticks);
     std::string command(Strategy::Command order);
     int selected = -1, layer = 1, rate = 9;
@@ -23,9 +49,10 @@ struct Sandbox {
     std::vector<uint8_t> pixels;
     std::vector<Move> moves;
     std::vector<int> towns;
-    static constexpr uint64_t limit = Planet::year * 100ULL;
+    uint64_t limit = Planet::year * 100ULL;
+    static constexpr int endYear = 2036;
     Sandbox(bool earth, uint32_t seed, int level, int age = 50, int core = 50, int radius = 50,
-            std::vector<uint8_t> terrain = {});
+            std::vector<uint8_t> terrain = {}, int openingYear = 0);
     double milliseconds = 0;
     struct Stats {
         int towns{}, markets{}, schools{}, regions{};

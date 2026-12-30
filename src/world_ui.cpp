@@ -115,7 +115,7 @@ void App::action(Planet::Action order) {
 }
 void App::changeSpeed(int delta) {
     auto& p = sim->planet;
-    if (p.ticks >= Sandbox::limit) {
+    if (p.ticks >= sim->limit) {
         message("The 100-year simulation has ended");
         return;
     }
@@ -369,7 +369,7 @@ void App::inspectWorld() {
     }
     ui.text(Small, {x + 16, 234},
             fulfilled == 3              ? "CHARTER COMPLETE"
-            : p.ticks >= Sandbox::limit ? "CENTURY ENDED"
+            : p.ticks >= sim->limit ? "CENTURY ENDED"
                                         : format("{} migrants this month", p.migrants),
             sea);
     strategyUI();
@@ -396,7 +396,7 @@ void App::inspectWorld() {
         "World ledger   [Tab]");
     button({width - 138, height - 70, 120, 42}, "Next day", [this] {
         auto& worldSim = sim->planet;
-        if (worldSim.ticks < Sandbox::limit) {
+        if (worldSim.ticks < sim->limit) {
             sim->step(Planet::day);
         }
     });

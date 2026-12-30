@@ -273,6 +273,14 @@ void Planet::environment() {
     }
 }
 void Planet::weather() {
+    // Each latitude translates the same noise row by two cells per day.
+    // Samples are in [-128, 127], so one 128 KiB grid covers every phase.
+    if (fronts.empty() || frontSeed != seed) {
+        fronts.resize(size);
+        for (int i = 0; i < size; ++i)
+            fronts[i] = std::int8_t(noise(seed + 510, i % w, i / w, 16));
+        frontSeed = seed;
+    }
     int date = int((ticks / day) % 360);
     // Seasonal cycle interpolated between monthly insolation factors.
     constexpr int sun[]{-100, -87, -50, 0, 50, 87, 100, 87, 50, 0, -50, -87, -100};
@@ -283,11 +291,13 @@ void Planet::weather() {
         int lat = latitude(y), band = std::abs(lat);
         int east = (band > 30 && band < 65) ? 1 : -1;
         int heat = season * lat / 500;
+        int offset = (2 * w - east * drift * 2) % w;
+        const auto* row = fronts.data() + y * w;
         for (int x = 0; x < w; ++x) {
             int i = y * w + x;
             auto& c = cells[i];
             auto& air = climate[i];
-            int front = noise(seed + 510, (x + w - east * drift * 2 + w) % w, y, 16);
+            int front = row[(x + offset) % w];
             int gust = front / 12;
             c.temperature = air.mean + (c.land() ? heat : heat / 2) + gust / 2;
             c.pressure = 1013 - air.altitude * 3 - gust * 2 - (c.temperature - 15) / 3;
@@ -477,17 +487,19 @@ void Planet::economy() {
     for (const auto& route : routes) {
         auto& from = cells[route.from];
         auto& to = cells[route.to];
-        auto appeal = [](const Cell& c) {
-            return c.soil + 20 * c.market + 25 * c.farm + 15 * c.school + c.knowledge - c.population / 10;
-        };
-        int gap = appeal(to) - appeal(from);
-        Cell& source = gap > 0 ? from : to;
-        Cell& target = gap > 0 ? to : from;
-        int count = std::min({source.population / 18, std::abs(gap) / 5, route.volume + 1,
-                              std::max(0, 3000 - target.population)});
-        source.population -= count;
-        target.population += count;
-        migrants += count;
+        if (!managedMigration) {
+            auto appeal = [](const Cell& c) {
+                return c.soil + 20 * c.market + 25 * c.farm + 15 * c.school + c.knowledge - c.population / 10;
+            };
+            int gap = appeal(to) - appeal(from);
+            Cell& source = gap > 0 ? from : to;
+            Cell& target = gap > 0 ? to : from;
+            int count = std::min({source.population / 18, std::abs(gap) / 5, route.volume + 1,
+                                  std::max(0, 3000 - target.population)});
+            source.population -= count;
+            target.population += count;
+            migrants += count;
+        }
         int insight = std::max(from.knowledge, to.knowledge);
         for (int i : route.path) {
             auto& c = cells[i];

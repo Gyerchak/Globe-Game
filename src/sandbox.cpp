@@ -27,12 +27,30 @@ std::vector<uint8_t> heights() {
 }
 } // namespace
 Sandbox::Sandbox(bool real, uint32_t seed, int level, int age, int core, int radius,
-                 std::vector<uint8_t> terrain)
+                 std::vector<uint8_t> terrain, int openingYear)
     : earth(real), original(std::move(terrain)),
       planet(seed, real ? 0 : level, real ? heights() : original, age, core, radius),
       pixels(Planet::size * 4) {
     if (planet.countries.empty())
         throw std::runtime_error("No habitable region. Try a lower sea level.");
+    if (openingYear != 0 && openingYear != 1444 && openingYear != 1836 && openingYear != 1936)
+        throw std::runtime_error("Unknown campaign date");
+    opening = openingYear;
+    if (grand()) {
+        limit = uint64_t(endYear - opening) * Planet::year;
+        planet.managedMigration = strategy.active = strategy.grand = true;
+        strategy.era = (opening >= 1836) + (opening >= 1936);
+        strategy.inventions = strategy.era;
+        strategy.works = strategy.era;
+        strategy.materiel = 12 * strategy.era;
+        for (auto& nation : planet.countries)
+            nation.gold += strategy.era * 40;
+        dynasty.initialise(planet);
+        society.initialise(planet);
+        provinces.initialise(planet);
+        council();
+        rate = 12;
+    }
     selected = planet.countries.front().capital;
     measure();
 }
@@ -74,11 +92,14 @@ void Sandbox::select(int i) {
 }
 std::string Sandbox::apply(Planet::Action a) {
     if (planet.ticks >= limit)
-        return "The century is complete";
+        return "The campaign is complete";
     if (moves.size() >= 20000)
         return "Order limit reached";
     auto result = planet.act(a, selected);
     if (result.empty()) {
+        if (grand() &&
+            (a == Planet::Action::Claim || a == Planet::Action::Settle || a == Planet::Action::Capital))
+            provinces.sync(planet);
         moves.push_back({planet.ticks, selected, int(a)});
         dirty = changed = true;
         measure();
@@ -90,11 +111,132 @@ std::string Sandbox::command(Strategy::Command order) {
         return "Order limit reached";
     auto message = strategy.act(planet, order, selected);
     if (message.empty()) {
+        if (grand()) {
+            if (order == Strategy::Command::Annex)
+                provinces.sync(planet);
+            if (order != Strategy::Command::Next)
+                record(strategy.event);
+        }
         moves.push_back({planet.ticks, selected, 8 + int(order)});
         dirty = changed = true;
         measure();
     }
     return message;
+}
+void Sandbox::choose(int country) {
+    if (!canChoose() || country <= 0 || country >= int(planet.countries.size()))
+        return;
+    // Undo the preceding choice first. Only the original founding index
+    // needs to be recorded even if the player previews every realm.
+    int next = country == crown ? 0 : country;
+    auto exchange = [&](int i) {
+        if (!i)
+            return;
+        for (auto& c : planet.cells) {
+            if (c.owner == 0)
+                c.owner = i;
+            else if (c.owner == i)
+                c.owner = 0;
+        }
+        std::swap(planet.countries[0], planet.countries[i]);
+        std::swap(society.states[0], society.states[i]);
+        std::swap(dynasty.courts[0], dynasty.courts[i]);
+    };
+    exchange(crown);
+    exchange(next);
+    crown = next;
+    provinces.initialise(planet);
+    council();
+    measure();
+    select(planet.countries[0].capital);
+}
+void Sandbox::record(std::string text) {
+    if (text.empty())
+        return;
+    if (chronicle.size() >= 24)
+        chronicle.erase(chronicle.begin());
+    chronicle.push_back({year(), planet.date().month, std::move(text)});
+}
+void Sandbox::council() {
+    auto& court = dynasty.courts.front();
+    strategy.ally = court.ally;
+    strategy.commandBonus = court.effects().command;
+    for (size_t i = 0; i < society.states.size(); ++i)
+        society.states[i].support = dynasty.courts[i].effects().support;
+}
+std::string Sandbox::decree(Office office, int index) {
+    if (!grand() || planet.ticks >= limit || moves.size() >= 20000)
+        return "Campaign order unavailable";
+    std::string error;
+    if (office == Office::Court) {
+        int seat = planet.cells[selected].owner;
+        if (!index && seat >= 0 && seat == strategy.enemy)
+            return "Make peace before arranging a marriage";
+        error = dynasty.act(planet, index, seat);
+        if (error.empty()) {
+            council();
+            dispatch = dynasty.event;
+        }
+    } else if (office == Office::Society) {
+        auto label = society.label(index);
+        error = society.act(planet, index, selected);
+        if (error.empty())
+            dispatch = std::move(label);
+    } else if (office == Office::Province) {
+        error = provinces.act(planet, index, selected);
+        if (error.empty())
+            dispatch = std::string(Provinces::label(index)) + " in province " +
+                       std::to_string(planet.cells[selected].region + 1);
+    } else if (office == Office::Decision) {
+        error = petition.act(planet, dynasty, society, strategy, index);
+        if (error.empty()) {
+            dispatch = petition.event;
+            council();
+        }
+    } else
+        return "Unknown order";
+    if (error.empty()) {
+        record(dispatch);
+        moves.push_back({planet.ticks, selected, int(office) + index});
+        measure();
+        dirty = changed = true;
+    }
+    return error;
+}
+void Sandbox::monthly() {
+    int era = (year() >= 1836) + (year() >= 1936);
+    if (era != strategy.era) {
+        strategy.era = era;
+        record(era == 1 ? "Arsenals, artillery and battle plans available"
+                        : "Armour and third corps available");
+    }
+    int previous = dynasty.courts[0].generation;
+    dynasty.month(planet);
+    if (previous != dynasty.courts[0].generation)
+        record(dynasty.event);
+    council();
+    for (size_t i = 0; i < planet.countries.size(); ++i) {
+        auto& balance = planet.countries[i].gold;
+        balance = std::min(1000000, balance + dynasty.courts[i].effects().income);
+    }
+    society.month(planet, strategy.pact, strategy.enemy);
+    record(society.event);
+    const auto& home = society.states[0];
+    provinces.month(planet, home.legitimacy, strategy.pact, strategy.enemy);
+    record(provinces.event);
+    strategy.foodPrice = home.grainPrice;
+    strategy.toolsPrice = home.toolsPrice;
+    strategy.discontent = home.unrest;
+    auto last = strategy.event;
+    strategy.month(planet);
+    if (last != strategy.event)
+        record(strategy.event);
+    int deadline = petition.remaining;
+    petition.month(planet, dynasty, society, strategy);
+    if ((deadline > 0) != (petition.remaining > 0)) {
+        record(petition.event);
+        council();
+    }
 }
 void Sandbox::step(uint64_t ticks) {
     if (!ticks || planet.ticks >= limit)
@@ -106,9 +248,15 @@ void Sandbox::step(uint64_t ticks) {
     else
         while (planet.ticks < finish) {
             auto delta = std::min(finish - planet.ticks, Planet::month - planet.ticks % Planet::month);
+            int before = planet.countries.front().gold;
             planet.advance(delta);
-            if (planet.ticks % Planet::month == 0)
-                strategy.month(planet);
+            if (planet.ticks % Planet::month == 0) {
+                if (grand()) {
+                    monthly();
+                    netGold = planet.countries.front().gold - before;
+                } else
+                    strategy.month(planet);
+            }
         }
     changed = true;
     if (planet.ticks / Planet::month != start / Planet::month) {
@@ -137,13 +285,16 @@ bool Sandbox::save(const std::filesystem::path& path) const {
     auto tmp = path;
     tmp += ".tmp";
     std::ofstream out(tmp, std::ios::binary);
-    out << "GLOBE-WORLD-2 "
+    out << (grand() ? "GLOBE-WORLD-3 " : "GLOBE-WORLD-2 ")
         << (earth              ? 1
             : original.empty() ? 0
                                : 2)
         << ' ' << planet.seed << ' ' << planet.seaLevel << ' ' << planet.age << ' ' << planet.core << ' '
         << planet.radius << ' ' << planet.ticks << ' ' << selected << ' ' << rate << ' ' << layer << ' '
-        << moves.size() << '\n';
+        << moves.size();
+    if (grand())
+        out << ' ' << opening << ' ' << crown;
+    out << '\n';
     if (!original.empty())
         out.write(reinterpret_cast<const char*>(original.data()), original.size());
     for (auto m : moves)
@@ -165,28 +316,46 @@ std::unique_ptr<Sandbox> Sandbox::restore(const std::filesystem::path& path) {
     int level, cell, speed, mode, count, age, core, radius;
     if (!(in >> version >> kind >> seed >> level >> age >> core >> radius >> end >> cell >> speed >> mode >>
           count) ||
-        (version != "GLOBE-WORLD-1" && version != "GLOBE-WORLD-2") || kind < 0 || kind > 2 ||
-        end > limit + Planet::month || count < 0 || count > 20000 || cell < 0 || cell >= Planet::size ||
-        speed < 0 || speed > 14 || mode < 0 || mode > 4)
+        (version != "GLOBE-WORLD-1" && version != "GLOBE-WORLD-2" && version != "GLOBE-WORLD-3") ||
+        kind < 0 || kind > 2 || count < 0 || count > 20000 || cell < 0 || cell >= Planet::size || speed < 0 ||
+        speed > 14 || mode < 0 || mode > 4)
         throw std::runtime_error("Invalid sandbox file");
+    int openingYear = 0, seat = 0;
+    bool modern = version == "GLOBE-WORLD-3";
+    if (modern && (!(in >> openingYear >> seat) || openingYear == 0))
+        throw std::runtime_error("Missing campaign settings");
     std::vector<uint8_t> terrain;
     if (kind == 2) {
         terrain.resize(Planet::size);
-        if (version != "GLOBE-WORLD-2" || in.get() != '\n' ||
+        if (version == "GLOBE-WORLD-1" || in.get() != '\n' ||
             !in.read(reinterpret_cast<char*>(terrain.data()), terrain.size()))
             throw std::runtime_error("Missing edited terrain");
     }
-    auto next = std::make_unique<Sandbox>(kind == 1, seed, level, age, core, radius, std::move(terrain));
+    auto next =
+        std::make_unique<Sandbox>(kind == 1, seed, level, age, core, radius, std::move(terrain), openingYear);
+    if (end > next->limit || seat < 0 || seat >= int(next->planet.countries.size()))
+        throw std::runtime_error("Campaign outside its bounds");
+    if (modern)
+        next->choose(seat);
     auto& p = next->planet;
     for (int i = 0; i < count; i++) {
         uint64_t t;
         int id, a;
         if (!(in >> t >> id >> a) || t < p.ticks || t > end || id < 0 || id >= Planet::size || a < 0 ||
-            (a == 7 || a > 15 || (a >= 8 && version == "GLOBE-WORLD-1")))
+            (a == 7 || (!modern && a > 15) || (a >= 8 && version == "GLOBE-WORLD-1")))
             throw std::runtime_error("Invalid sandbox order");
         next->step(t - p.ticks);
         next->select(id);
-        if (!(a < 8 ? next->apply(Planet::Action(a)) : next->command(Strategy::Command(a - 8))).empty())
+        std::string error;
+        if (a < 7)
+            error = next->apply(Planet::Action(a));
+        else if (a < 8 + int(Strategy::Command::Count))
+            error = next->command(Strategy::Command(a - 8));
+        else if (modern && a >= 40 && a < 102)
+            error = next->decree(Office(a / 20 * 20), a % 20);
+        else
+            throw std::runtime_error("Unknown world order");
+        if (!error.empty())
             throw std::runtime_error("World replay differs from saved game");
     }
     if (!(in >> version) || version != "END")
