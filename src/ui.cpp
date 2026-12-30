@@ -38,15 +38,19 @@ void App::title() {
     auto& nation = game.nations[choice];
     auto tint = flag(choice);
     ui.compass({x + 18, y + 15}, 22, gold);
-    ui.text(Small, {x + 54, y + 15}, "AGE OF SAIL", gold, 0, 4);
+    ui.text(Small, {x + 54, y + 15}, "CROWNS & COUNTRIES", gold, 0, 3.2);
     ui.text(Display, {x - 3, y + 99}, "GLOBE", paper, 0, 5, w + 5);
     ui.rect({x, y + 162, w, 1}, alpha(gold, 110));
     ui.diamond({x + w / 2, y + 162}, 4, gold);
-    ui.text(Body, {x, y + 197}, "Lead a maritime power from 1500 to 1550.", paper);
-    ui.text(Body, {x, y + 221}, "Reach 160 prestige before your rivals.", dim);
-    ui.text(Small, {x, y + 278}, "CHOOSE YOUR POWER", gold, 0, 2);
-    ui.text(Mono, {x + w, y + 278}, format("0{}  /  06", choice + 1), dim, 1);
-    Box b{x, y + 300, w, 100};
+    ui.text(Body, {x, y + 187}, "Choose a realm and shape its future.", paper);
+    button(
+        {x, y + 210, w, 51}, "Grand campaign", [this] { showSetup(); },
+        "Earth, generated planets, editor and saved worlds   [Enter]", true);
+    ui.text(Small, {x + w / 2, y + 281}, "1444     /     1836     /     1936", gold, .5f, 1.8);
+    ui.rect({x, y + 310, w, 1}, lineColor);
+    ui.text(Small, {x, y + 333}, "AGE OF SAIL    /    1500 - 1550", gold, 0, 1.65f);
+    ui.text(Mono, {x + w, y + 333}, format("0{}  /  06", choice + 1), dim, 1);
+    Box b{x, y + 352, w, 82};
     panelBox(b);
     ui.rect({x, b.y, 3, b.h}, tint);
     for (int dir : {-1, 1}) {
@@ -57,28 +61,22 @@ void App::title() {
         ui.line(p + vec2(-dir * 4, -7), p + vec2(dir * 3, 0), c, 2);
         ui.line(p + vec2(-dir * 4, 7), p + vec2(dir * 3, 0), c, 2);
     }
-    ui.text(Heading, {x + w / 2, b.y + 32}, nation.name, tint, .5f);
-    ui.text(Body, {x + w / 2, b.y + 68}, nation.perk, dim, .5f);
-    float yy = y + 409;
-    if (canResume) {
-        button({x, yy, w, 50}, "Continue campaign", [this] { load(false); }, "Resume your last voyage", true);
-        yy += 60;
-    }
-    if (button(
-            {x, yy, w, 50}, canResume ? "New campaign" : "Begin campaign", [this] { start(); }, {},
-            !canResume))
-        hint = canResume ? "Start fresh and replace the autosave"
-                         : "Take command of " + game.ports[nation.home].name;
-    yy += 62;
+    ui.text(Heading, {x + w / 2, b.y + 25}, nation.name, tint, .5f);
+    ui.text(Body, {x + w / 2, b.y + 59}, nation.perk, dim, .5f);
+    float yy = y + 445;
+    button(
+        {x, yy, canResume ? 173.f : w, 43}, "New voyage", [this] { start(); },
+        "Lead a maritime power to 160 prestige");
+    if (canResume)
+        button(
+            {x + 184, yy, 173, 43}, "Continue voyage", [this] { load(false); }, "Resume Age of Sail   [V]");
+    yy += 53;
 #ifdef GLOBE_OFFLINE
     button({x, yy, 173, 42}, "Touch controls", [this] { panel = Panel::Help; });
 #else
-    button({x, yy, 173, 42}, "Multiplayer", [this] { multiplayer(); }, "Host or join a private server   [M]");
+    button({x, yy, 173, 42}, "Multiplayer", [this] { multiplayer(); }, "Host or join Age of Sail   [M]");
 #endif
     button({x + 184, yy, 173, 42}, "Explore Earth", [this] { atlas(); });
-    button(
-        {x, yy + 51, w, 39}, "World sandbox", [this] { showSetup(); },
-        "Create a planet or simulate Earth   [B]");
     for (int i = 0; i < 3; i++) {
         Box link{x + float(133 * i), height - 56, 115, 36};
         ui.text(Small, {link.x, link.y + 18},
@@ -108,8 +106,8 @@ void App::title() {
         vec2 d(std::cos(i * 1.570796f), std::sin(i * 1.570796f));
         ui.diamond(cam.center + d * (r + 34), 4, gold);
     }
-    ui.text(Mono, {cam.center.x, height - 24}, "99 PORTS     /     6 POWERS     /     1 WORLD", dim, .5f,
-            .8f);
+    ui.text(Mono, {cam.center.x, height - 24}, "EARTH    /    WORLD GENERATOR    /    TERRAIN EDITOR", dim,
+            .5f, .8f);
 }
 // Routes share the same fixed map across all campaigns. Only the camera,
 // ownership and navigation level change between frames.

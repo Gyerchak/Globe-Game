@@ -486,7 +486,8 @@ void Strategy::operations(Planet& p) {
             int need = unit.model * (1 + marching + unit.strength / 50);
             int issued = std::min(need, materiel);
             materiel -= issued;
-            int base = here.owner == 0 ? 98 : here.owner == pact || here.owner == ally ? 82 : 67;
+            bool friendly = here.owner > 0 && (here.owner == pact || here.owner == ally);
+            int base = here.owner == 0 ? 98 : friendly ? 82 : 67;
             unit.supply =
                 std::clamp(base + 12 * here.road + 15 * here.market - 10 * !here.land() -
                                12 * (need - issued) - std::max(0, foodPrice - 100) / 3 - discontent / 5,
@@ -567,7 +568,11 @@ void Strategy::operations(Planet& p) {
     }
     for (int i = 0; i < slots(); ++i) {
         auto& unit = formation(i);
-        if (unit.cell >= 0 && p.cells[unit.cell].owner == enemy)
+        // Occupation rewards ground held, once per tile even when corps stack.
+        bool counted = false;
+        for (int j = 0; j < i; ++j)
+            counted |= formation(j).cell == unit.cell;
+        if (!counted && unit.cell >= 0 && p.cells[unit.cell].owner == enemy)
             score += unit.cell == p.countries[enemy].capital ? 6 : 3;
         if (unit.assault && unit.path.empty()) {
             unit.target = -1;

@@ -84,7 +84,7 @@ int Planet::index(int x, int y) {
     return std::clamp(y, 0, h - 1) * w + (x % w + w) % w;
 }
 Planet::Planet(U value, int level, std::span<const std::uint8_t> heights, int planetAge, int coreActivity,
-               int planetRadius)
+               int planetRadius, bool grand)
     : cells(size), seed(value), seaLevel(level), age(planetAge), core(coreActivity), radius(planetRadius),
       climate(size) {
     if (age != percent(age) || core != percent(core) || radius != percent(radius))
@@ -95,7 +95,7 @@ Planet::Planet(U value, int level, std::span<const std::uint8_t> heights, int pl
     drain();
     environment();
     provinces();
-    found();
+    found(grand);
     weather();
     totals();
 }
@@ -361,9 +361,12 @@ void Planet::claim(int center, int country) {
         if (c.region == region)
             c.owner = country;
 }
-void Planet::found() {
-    constexpr std::string_view names[]{"Aster", "Varin", "Kesh", "Luma",  "Orra", "Neris",
-                                       "Talem", "Sova",  "Dara", "Miren", "Enna", "Rian"};
+void Planet::found(bool grand) {
+    constexpr std::string_view names[]{"Aster",  "Varin", "Kesh",  "Luma",  "Orra",  "Neris",
+                                       "Talem",  "Sova",  "Dara",  "Miren", "Enna",  "Rian",
+                                       "Altora", "Vesk",  "Korin", "Ophra", "Aldis", "Canto",
+                                       "Brava",  "Dalun", "Sarin", "Korva", "Lydor", "Esan"};
+    int spacing = grand ? 27 : 38;
     std::vector<int> choice(centers.size(), -1), score(size);
     for (int i = 0; i < size; ++i) {
         auto& c = cells[i];
@@ -381,7 +384,7 @@ void Planet::found() {
         if (!countries.empty() && score[i] < 100)
             break;
         if (std::any_of(countries.begin(), countries.end(),
-                        [&](const Country& p) { return distance(i, p.capital) < 38 * 38; }))
+                        [&](const Country& p) { return distance(i, p.capital) < spacing * spacing; }))
             continue;
         claim(i, int(countries.size()));
         settle(cells[i]);
@@ -389,7 +392,9 @@ void Planet::found() {
         cells[i].knowledge = 20 + int(mix(seed ^ U(i)) % 22);
         centers[cells[i].region] = i;
         countries.push_back({std::string(names[countries.size()]), i, 100});
-        if (countries.size() == std::size(names))
+        if (grand)
+            countries.back().emblem = int(countries.size()) - 1;
+        if (countries.size() == (grand ? std::size(names) : 12u))
             break;
     }
     // Expand by whole neighboring regions. Adjacent owners share a border,

@@ -1,4 +1,20 @@
-# Globe design checklist · 28 December 2026
+# Globe design checklist
+
+## Crowns & Countries · 30 December 2026
+
+The [grand campaign](world.md) is the default starting point. The political map keeps the original globe, hex picking, topography, climate, asymmetric provinces, roads and terrain editor. Country selection, cabinets, families, economic orders, war, research and decisions use one simulation. Dates, fictional houses, the balance numbers and victory goals are game design choices. No files from the reference games were imported.
+
+| Design reference | Globe implementation | Bounds |
+| --- | --- | --- |
+| [Europa Universalis IV](https://www.paradoxinteractive.com/games/europa-universalis-iv/about) and [Europa Universalis V](https://www.paradoxinteractive.com/media/press-releases/paradox-interactive/rewrite-five-centuries-of-history-in-grandest-strategy-game-yet) | A continuous country campaign, shield markers, political borders, administration, autonomy, power, provincial development, trade influence and negotiated terms. | Up to 24 fictional states. One active war and a limited set of bilateral settlements. |
+| [Victoria 3 politics](https://www.paradoxinteractive.com/games/victoria-3/news/dev-diary-46-political-parties) and [migration](https://steamcommunity.com/app/529340/eventcomments/7434949789827938656/) | Four occupational constituencies, cabinet participation, approval, legitimacy, bills, grain and tools, grants and attraction-based movement within or between states. | Occupations are a monthly census. No separate ethnicity, religion, voting district or cultural community simulation. |
+| [Crusader Kings III](https://www.paradoxinteractive.com/games/crusader-kings-iii/about) | Inherited facial features and aptitudes, procedural portraits, tutoring, marriages and succession. | Eight paired loci per person. The active court replaces earlier generations as rulers retire. |
+| [Hearts of Iron IV](https://www.paradoxinteractive.com/games/hearts-of-iron-iv/add-ons/hearts-of-iron-iv-no-step-back) | Industry, equipment, supply, entrenchment, doctrines, armoured forces and planned offensives. | Up to three independently controlled corps and one enemy army. Plans target individual locations. No continuous front solver, air war or division designer. |
+| June prototype and world plan | Local health, prosperity, capacity, comfort, safety, knowledge, market goods, settlement, trade and weather all draw on the original cell data. | The original building-slot count, independent inland-sea levels and hourly climate remain outside this version. National development tracks schools, markets and roads. |
+
+**Verification history.** The first pre-release corps implementation in `04e7106` treated unclaimed land as a partner when both identifiers were -1. It also rewarded every corps stacked on an occupied tile. Both cases were new to that revision. No prior release shipped them. [Operations tests](../tests/operations.cpp) cover unowned ground, allied supplies, occupation scoring, flank interception, annexation and other terms.
+
+## Earlier milestones
 
 The [world sandbox](world.md) adds a separate simulation to the original Age of Sail game. It covers seeded terrain with age, core and radius controls, drainage and erosion, latitude-dependent land and sea provinces, editable capitals, climate, weather, biomes, goods, soil, forests, settlement, population, AI countries, roads, migration, trade and knowledge spread. It uses the prototype clock with ten-minute steps, thirty-day months and fifteen speed settings plus pause. These are simplified gameplay models. Earth uses resampled elevations and generated societies. The generated planets use modeled ocean depths.
 

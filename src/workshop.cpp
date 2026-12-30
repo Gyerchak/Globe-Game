@@ -45,7 +45,7 @@ void App::buildMap() {
     try {
         auto& p = sim->planet;
         auto candidate = std::make_unique<Sandbox>(false, p.seed, editor->seaLevel, p.age, p.core, p.radius,
-                                                   editor->heights);
+                                                   editor->heights, sim->opening);
         sim = std::move(candidate);
         editor.reset();
         painting = false;
@@ -190,8 +190,24 @@ void App::strategyUI() {
         ui.diamond(origin + vec2(10, 12), 4, c);
         ui.text(Small, origin + vec2(32, 12), std::to_string(army.strength), c, .5);
     };
-    force(gameState.army, sea);
+    for (int i = 0; i < gameState.slots(); ++i) {
+        const auto& unit = gameState.formation(i);
+        force(unit, i == gameState.selectedForce ? sea : paper);
+        if (unit.target >= 0 && !unit.assault && unit.cell >= 0) {
+            vec3 a = position(unit.cell), b = position(unit.target);
+            for (int j = 0; j < 40; j += 2) {
+                auto from = cam.project(glm::normalize(glm::mix(a, b, float(j) / 40)));
+                auto to = cam.project(glm::normalize(glm::mix(a, b, float(j + 1) / 40)));
+                if (from && to)
+                    ui.line(*from, *to, gold, 2.4);
+            }
+            if (auto goal = cam.project(b))
+                ui.circle(*goal, 18, gold, 2);
+        }
+    }
     force(gameState.rival, rgb(0xff8664));
+    if (sim->grand())
+        return;
     float l = width - 245, top = 270;
     panelBox({l, top, 227, 362});
     ui.text(Small, {l + 14, top + 22}, "STATE ORDERS", gold, 0, 1.35);
@@ -243,12 +259,16 @@ void App::census() {
     ui.compass({x + 47, y + 44}, 23, gold);
     ui.text(Heading, {x + 88, y + 43}, "Countries");
     ui.text(Mono, {x + w - 91, y + 45},
-            format("MONTH {:02}   /   YEAR {:03}     PAUSED", date.month, date.year), sea, 1);
+            format("MONTH {:02}   /   YEAR {:03}     PAUSED", date.month, sim->year()), sea, 1);
     button({x + w - 70, y + 24, 39, 39}, "X", [this] { panel = Panel::None; });
     ui.rect({x + 34, y + 84, w - 68, 1}, lineColor);
-    ui.text(Body, {x + 34, y + 113},
-            "Choose a country to visit its capital. Trade is the total volume carried by all its road links.",
-            dim);
+    ui.text(
+        Body, {x + 34, y + 113},
+        sim->canChoose()
+            ? "Visit a capital, then select Rule here to change sides before your first order or clock tick."
+            : "Choose a country to visit its capital. Trade is the total volume carried by all its road "
+              "links.",
+        dim);
     const char* titles[] = {"Country", "Relations", "Provinces", "People", "Towns",
                             "Markets", "Schools",   "Knowledge", "Trade",  "Gold"};
     constexpr float stops[] = {53, 172, 349, 460, 529, 617, 706, 814, 880, 956};
@@ -259,18 +279,22 @@ void App::census() {
         order.push_back(f);
     std::stable_sort(order.begin(), order.end(),
                      [&](int a, int b) { return p.countries[a].population > p.countries[b].population; });
+    int pages = (int(order.size()) + 11) / 12;
+    countryPage = std::clamp(countryPage, 0, pages - 1);
     int rank = 0;
-    for (int f : order) {
+    for (int index = countryPage * 12; index < std::min(int(order.size()), (countryPage + 1) * 12); ++index) {
+        int f = order[index];
         const auto& n = p.countries[f];
         const auto& data = sim->stats[f];
         float row = y + 182 + rank++ * 34;
         Box b{x + 29, row - 15, w - 58, 31};
         ui.rect(b, b.has(mouse) ? rgb(0x24414a) : f == 0 ? rgb(0x15353f) : rgb(0x102630));
-        ui.diamond({x + 41, row}, 4, countryTint(f));
-        ui.text(Bold, {x + stops[0], row}, n.name, countryTint(f));
+        ui.diamond({x + 41, row}, 4, countryTint(p.emblem(f)));
+        ui.text(Bold, {x + stops[0], row}, n.name, countryTint(p.emblem(f)));
         ui.text(Body, {x + stops[1], row},
                 f == 0         ? "You"
                 : s.enemy == f ? "At war"
+                : s.ally == f  ? "Dynastic ally"
                 : s.pact == f  ? "Trade pact"
                                : "Neutral",
                 s.enemy == f ? gold : dim);
@@ -282,11 +306,21 @@ void App::census() {
                     i == 7 ? gold : paper, 1);
         registerBox(b, [this, id = n.capital] {
             place(id);
+            if (sim->grand() && sim->planet.cells[id].owner > 0)
+                desk = 4;
             panel = Panel::None;
         });
     }
-    ui.text(Small, {x + 34, y + h - 35}, "RANKED BY POPULATION     /     KNOWLEDGE WEIGHTED BY RESIDENTS",
-            dim, 0, 1.3);
+    ui.text(Small, {x + 34, y + h - 35},
+            format("RANKED BY POPULATION    /    PAGE {} OF {}", countryPage + 1, pages), dim, 0, 1.3);
+    if (pages > 1) {
+        button(
+            {x + 513, y + h - 58, 108, 40}, "Previous", [this] { --countryPage; }, {}, false,
+            countryPage > 0);
+        button(
+            {x + 631, y + h - 58, 108, 40}, "Next", [this] { ++countryPage; }, {}, false,
+            countryPage < pages - 1);
+    }
     button({x + w - 210, y + h - 58, 180, 40}, "Back to map", [this] { panel = Panel::None; }, {}, true);
 }
 } // namespace globe

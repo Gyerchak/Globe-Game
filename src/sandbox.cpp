@@ -29,7 +29,7 @@ std::vector<uint8_t> heights() {
 Sandbox::Sandbox(bool real, uint32_t seed, int level, int age, int core, int radius,
                  std::vector<uint8_t> terrain, int openingYear)
     : earth(real), original(std::move(terrain)),
-      planet(seed, real ? 0 : level, real ? heights() : original, age, core, radius),
+      planet(seed, real ? 0 : level, real ? heights() : original, age, core, radius, openingYear != 0),
       pixels(Planet::size * 4) {
     if (planet.countries.empty())
         throw std::runtime_error("No habitable region. Try a lower sea level.");
@@ -40,7 +40,8 @@ Sandbox::Sandbox(bool real, uint32_t seed, int level, int age, int core, int rad
         limit = uint64_t(endYear - opening) * Planet::year;
         planet.managedMigration = strategy.active = strategy.grand = true;
         strategy.era = (opening >= 1836) + (opening >= 1936);
-        strategy.inventions = strategy.era;
+        strategy.inventions = strategy.era ? 3 : 0;
+        academy.initialise(opening);
         strategy.works = strategy.era;
         strategy.materiel = 12 * strategy.era;
         for (auto& nation : planet.countries)
@@ -93,7 +94,7 @@ void Sandbox::select(int i) {
 std::string Sandbox::apply(Planet::Action a) {
     if (planet.ticks >= limit)
         return "The campaign is complete";
-    if (moves.size() >= 20000)
+    if (moves.size() >= 32000)
         return "Order limit reached";
     auto result = planet.act(a, selected);
     if (result.empty()) {
@@ -107,7 +108,7 @@ std::string Sandbox::apply(Planet::Action a) {
     return result;
 }
 std::string Sandbox::command(Strategy::Command order) {
-    if (planet.ticks >= limit || moves.size() >= 20000)
+    if (planet.ticks >= limit || moves.size() >= 32000)
         return "Order limit reached";
     auto message = strategy.act(planet, order, selected);
     if (message.empty()) {
@@ -122,6 +123,24 @@ std::string Sandbox::command(Strategy::Command order) {
         measure();
     }
     return message;
+}
+std::string Sandbox::issue(int code, int id) {
+    if (id < 0 || id >= Planet::size || code < 0 || code == 7 || (!grand() && code > 15))
+        return "Invalid order";
+    int previous = selected;
+    selected = id;
+    std::string error;
+    if (code < 7)
+        error = apply(Planet::Action(code));
+    else if (code < 8 + int(Strategy::Command::Count))
+        error = command(Strategy::Command(code - 8));
+    else if (code >= 40 && code < 160)
+        error = decree(Office(code / 20 * 20), code % 20);
+    else
+        error = "Unknown world order";
+    if (!error.empty())
+        selected = previous;
+    return error;
 }
 void Sandbox::choose(int country) {
     if (!canChoose() || country <= 0 || country >= int(planet.countries.size()))
@@ -165,7 +184,7 @@ void Sandbox::council() {
         society.states[i].support = dynasty.courts[i].effects().support;
 }
 std::string Sandbox::decree(Office office, int index) {
-    if (!grand() || planet.ticks >= limit || moves.size() >= 20000)
+    if (!grand() || planet.ticks >= limit || moves.size() >= 32000)
         return "Campaign order unavailable";
     std::string error;
     if (office == Office::Court) {
@@ -187,6 +206,14 @@ std::string Sandbox::decree(Office office, int index) {
         if (error.empty())
             dispatch = std::string(Provinces::label(index)) + " in province " +
                        std::to_string(planet.cells[selected].region + 1);
+    } else if (office == Office::Treasury) {
+        error = treasury.act(planet, society, provinces, strategy, index);
+        if (error.empty())
+            dispatch = treasury.event;
+    } else if (office == Office::Academy) {
+        error = academy.act(planet, strategy, provinces, index, year());
+        if (error.empty())
+            dispatch = academy.event;
     } else if (office == Office::Decision) {
         error = petition.act(planet, dynasty, society, strategy, index);
         if (error.empty()) {
@@ -224,6 +251,8 @@ void Sandbox::monthly() {
     const auto& home = society.states[0];
     provinces.month(planet, home.legitimacy, strategy.pact, strategy.enemy);
     record(provinces.event);
+    academy.month(planet, strategy, society, provinces, year());
+    record(academy.event);
     strategy.foodPrice = home.grainPrice;
     strategy.toolsPrice = home.toolsPrice;
     strategy.discontent = home.unrest;
@@ -253,7 +282,9 @@ void Sandbox::step(uint64_t ticks) {
             if (planet.ticks % Planet::month == 0) {
                 if (grand()) {
                     monthly();
-                    netGold = planet.countries.front().gold - before;
+                    treasury.month(planet, society, provinces, strategy, before);
+                    record(treasury.event);
+                    netGold = treasury.net;
                 } else
                     strategy.month(planet);
             }
@@ -317,7 +348,7 @@ std::unique_ptr<Sandbox> Sandbox::restore(const std::filesystem::path& path) {
     if (!(in >> version >> kind >> seed >> level >> age >> core >> radius >> end >> cell >> speed >> mode >>
           count) ||
         (version != "GLOBE-WORLD-1" && version != "GLOBE-WORLD-2" && version != "GLOBE-WORLD-3") ||
-        kind < 0 || kind > 2 || count < 0 || count > 20000 || cell < 0 || cell >= Planet::size || speed < 0 ||
+        kind < 0 || kind > 2 || count < 0 || count > 32000 || cell < 0 || cell >= Planet::size || speed < 0 ||
         speed > 14 || mode < 0 || mode > 4)
         throw std::runtime_error("Invalid sandbox file");
     int openingYear = 0, seat = 0;
@@ -345,17 +376,7 @@ std::unique_ptr<Sandbox> Sandbox::restore(const std::filesystem::path& path) {
             (a == 7 || (!modern && a > 15) || (a >= 8 && version == "GLOBE-WORLD-1")))
             throw std::runtime_error("Invalid sandbox order");
         next->step(t - p.ticks);
-        next->select(id);
-        std::string error;
-        if (a < 7)
-            error = next->apply(Planet::Action(a));
-        else if (a < 8 + int(Strategy::Command::Count))
-            error = next->command(Strategy::Command(a - 8));
-        else if (modern && a >= 40 && a < 102)
-            error = next->decree(Office(a / 20 * 20), a % 20);
-        else
-            throw std::runtime_error("Unknown world order");
-        if (!error.empty())
+        if (!next->issue(a, id).empty())
             throw std::runtime_error("World replay differs from saved game");
     }
     if (!(in >> version) || version != "END")

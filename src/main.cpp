@@ -13,7 +13,42 @@
 namespace globe {
 using Clock = std::chrono::steady_clock;
 void App::sample(string_view view) {
-    if (view == "editor" || view == "strategy" || view == "census") {
+    constexpr std::array<string_view, 9> desks{"realm", "province", "politics", "family", "diplomacy",
+                                               "corps", "academy",  "dispatch", "budget"};
+    if (auto tab = std::find(desks.begin(), desks.end(), view); tab != desks.end()) {
+        useEarth = true;
+        openingYear = view == "corps" || view == "academy" ? 1936 : 1444;
+        createWorld();
+        if (!sim)
+            throw std::runtime_error("Unable to initialise grand campaign");
+        desk = int(tab - desks.begin());
+        if (view == "budget")
+            sim->step(Planet::month * 3);
+        if (view == "diplomacy")
+            place(sim->planet.countries[1].capital);
+        if (view == "realm") {
+            cam.altitude = cam.target = 1.16f;
+        } else if (view == "corps") {
+            sim->command(Strategy::Command::Recruit);
+            sim->command(Strategy::Command::Refit);
+            sim->command(Strategy::Command::Refit);
+            sim->command(Strategy::Command::Train);
+            sim->command(Strategy::Command::Entrench);
+            sim->step(Planet::month * 3);
+        } else if (view == "politics") {
+            sim->decree(Sandbox::Office::Society, 2);
+            sim->decree(Sandbox::Office::Society, 6);
+            sim->step(Planet::month * 3);
+        } else if (view == "dispatch") {
+            sim->step(Planet::month * 5);
+        } else if (view == "academy") {
+            sim->apply(Planet::Action::School);
+            sim->step(Planet::month * 17);
+            sim->decree(Sandbox::Office::Academy, 0);
+            sim->step(Planet::month * 3);
+        }
+        noticeUntil = 0;
+    } else if (view == "editor" || view == "strategy" || view == "census") {
         useEarth = false;
         createWorld();
         if (view == "editor")
@@ -96,7 +131,8 @@ void App::benchmark(int frames) {
     int w, h;
     SDL_GetWindowSizeInPixels(window, &w, &h);
     std::cout << w << " x " << h << " VSync " << (gpu.vsync ? "on" : "off") << '\n';
-    for (string_view scene : {"atlas", "campaign", "survey", "hover", "pan", "hex"}) {
+    for (string_view scene :
+         {"atlas", "campaign", "survey", "hover", "pan", "hex", "realm", "politics", "corps"}) {
         sample(scene == "pan" ? "survey" : scene);
         int step = 0;
         auto draw = [&] {
@@ -154,7 +190,11 @@ void App::smoke() {
     message("Idle timeout check");
     require(idleTimeout() > 0, "transient notices only wake on expiry");
     noticeUntil = 0;
-    press(width * .063f + 167, height / 2 + 142);
+    press(width * .063f + 167, height / 2 - 67);
+    require(panel == Panel::Create, "grand campaign setup");
+    key(SDLK_ESCAPE);
+    frame(.016f);
+    press(width * .063f + 167, height / 2 + 164);
     require(mode == Mode::Campaign, "begin campaign");
     auto riga = cam.project(map.ports[1]);
     require(bool(riga), "Riga visible");
@@ -258,6 +298,54 @@ void App::smoke() {
     createWorld();
     require(sim && sim->planet.cells[Planet::index(285, 53)].land(), "Earth simulation");
     frame(.016f);
+    home();
+    gpu.wait();
+    sample("realm");
+    frame(.016f);
+    press(width - 114, 445);
+    require(panel == Panel::Census, "country selector");
+    key(SDLK_ESCAPE);
+    auto& p = sim->planet;
+    int newCapital = p.countries[1].capital;
+    place(newCapital);
+    frame(.016f);
+    auto tab = [&](int i) {
+        press(74 + i * 104.f, 90);
+        require(desk == i, "desk change");
+    };
+    tab(4);
+    press(238, 297);
+    require(p.countries[0].capital == newCapital && sim->canChoose(), "switch country");
+    tab(2);
+    press(84, 385);
+    require(sim->society.states[0].cabinet[2] && !sim->canChoose(), "add merchants");
+    press(236, 546);
+    require(sim->society.states[0].bill == 3, "school bill");
+    for (int i = 0; i < 5; i++)
+        press(width - 66, height - 47);
+    require(sim->petition.remaining == 4 && desk == 7, "dispatch arrival");
+    press(151, 350);
+    require(!sim->petition.remaining, "decision");
+    tab(3);
+    press(240, 527);
+    require(sim->dynasty.courts[0].focus == 1, "court focus");
+    tab(5);
+    press(88, 361);
+    require(sim->strategy.strength() == 24, "raise troops via military desk");
+    tab(6);
+    press(250, 258);
+    require(sim->strategy.studying, "start research");
+    tab(1);
+    press(240, 503);
+    require(sim->provinces.regions[p.cells[sim->selected].region].development == 1, "develop province");
+    tab(8);
+    press(99, 457);
+    require(sim->treasury.tax == 2, "tax policy");
+    home();
+    sample("corps");
+    frame(.016f);
+    press(82, 443);
+    require(sim->strategy.selectedForce == 1 && sim->strategy.army.model == 2, "armour and multiple corps");
     home();
     gpu.wait();
     std::cout << "Interactive checks passed\n";
@@ -388,7 +476,7 @@ int main(int argc, char** argv) {
         if (test)
             flags |= SDL_WINDOW_NOT_FOCUSABLE | SDL_WINDOW_BORDERLESS;
         std::unique_ptr<SDL_Window, decltype(&SDL_DestroyWindow)> window(
-            SDL_CreateWindow("Globe  /  Age of Sail", w, h, flags), SDL_DestroyWindow);
+            SDL_CreateWindow("Globe  /  Crowns & Countries", w, h, flags), SDL_DestroyWindow);
         if (!window)
             throw std::runtime_error(SDL_GetError());
         SDL_SetWindowMinimumSize(window.get(), 960, 540);

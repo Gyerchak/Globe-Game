@@ -132,9 +132,12 @@ void paintWorld(const Planet& world, int layer, std::span<std::uint8_t> rgba, in
             int a = (y & 1) ? x : west, b = (y & 1) ? east : x;
             int neighbors[]{row + west, row + east, up + a, up + b, down + a, down + b};
             int coast = 0;
+            int borders = 0;
             bool province = false, frontier = false;
-            for (int j : neighbors) {
-                const auto& n = cells[j];
+            for (int edge = 0; edge < 6; ++edge) {
+                const auto& n = cells[neighbors[edge]];
+                if (n.region != c.region)
+                    borders |= 1 << edge;
                 if (n.land() != c.land())
                     ++coast;
                 else {
@@ -151,9 +154,10 @@ void paintWorld(const Planet& world, int layer, std::span<std::uint8_t> rgba, in
             Tone color = c.land() ? ground(c, z) : water(-z);
             float relief = c.land() ? 1.f : .43f;
             if (layer == 1 && c.land()) {
-                color = blend(color, countryTint(c.owner) >> 8, c.owner < 0 ? .49f : .89f);
+                color = blend(color, countryTint(world.emblem(c.owner)) >> 8, c.owner < 0 ? .61f : .80f);
+                color = blend(color, 0xc89055, c.owner < 0 ? .12f : .08f);
                 if (province)
-                    color = blend(color, frontier ? 0x192f3e : 0xf8e8be, frontier ? .42f : .24f);
+                    color = blend(color, frontier ? 0x192535 : 0xf8e8be, frontier ? .28f : .05f);
                 relief = .5f;
             } else if (layer == 2) {
                 color = climate(c);
@@ -177,13 +181,16 @@ void paintWorld(const Planet& world, int layer, std::span<std::uint8_t> rgba, in
             if (c.road && layer != 2)
                 color = blend(color, 0xffb856, layer == 1 || layer == 4 ? .32f : .16f);
             if (layer == 1 && c.region == focus && focus >= 0)
-                color = blend(color, 0xffe6a3, province || coast ? .85f : .22f);
+                color = blend(color, 0xffe6a3, province || coast ? .48f : .14f);
             if (i == selected)
                 color = 0xfff7ce;
             rgba[4 * i] = channel(color.r);
             rgba[4 * i + 1] = channel(color.g);
             rgba[4 * i + 2] = channel(color.b);
-            rgba[4 * i + 3] = c.land() ? 255 : 0;
+            // Sovereignty layer packs six province edges, a selection bit and land into alpha.
+            rgba[4 * i + 3] =
+                layer == 1 ? borders | ((focus >= 0 && c.region == focus) ? 64 : 0) | (c.land() ? 128 : 0)
+                           : (c.land() ? 255 : 0);
         }
     }
 }

@@ -23,7 +23,8 @@ void same(const Sandbox& a, const Sandbox& b) {
               a.provinces == b.provinces,
           "Government mismatch");
     check(a.crown == b.crown && a.year() == b.year() && a.netGold == b.netGold &&
-              a.chronicle == b.chronicle && a.petition == b.petition,
+              a.chronicle == b.chronicle && a.petition == b.petition && a.academy == b.academy &&
+              a.treasury == b.treasury,
           "Journal mismatch");
 }
 Sandbox create(int year = 1444, bool real = false) {
@@ -43,6 +44,7 @@ void parliament() {
     ok(a.decree(Office::Province, 3));
     check(!a.canChoose(), "Selection still unlocked");
     ok(a.apply(Planet::Action::School));
+    ok(a.decree(Office::Treasury, 1));
     ok(a.decree(Office::Society, 2));
     ok(a.decree(Office::Society, 7));
     ok(a.command(Command::Research));
@@ -74,7 +76,7 @@ void operations() {
     auto a = create(1936, true);
     auto& s = a.strategy;
     auto& p = a.planet;
-    check(s.slots() == 3 && s.works == 2 && s.inventions == 2, "Modern forces");
+    check(s.slots() == 3 && s.works == 2 && s.inventions == 3, "Modern forces");
     int capital = a.selected;
     int people = p.cells[capital].population;
     ok(a.command(Command::Recruit));

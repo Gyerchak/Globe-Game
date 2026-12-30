@@ -1,10 +1,14 @@
 # Globe
 
-[Download the latest release](https://github.com/Gyerchak/Globe-Game/releases/latest) · [World sandbox](docs/world.md) · [Hosted play](docs/multiplayer.md) · [Notices](NOTICE.md)
+[Download the latest release](https://github.com/Gyerchak/Globe-Game/releases/latest) · [Grand campaign](docs/world.md) · [Hosted play](docs/multiplayer.md) · [Notices](NOTICE.md)
 
-Choose **World sandbox** to generate a planet, paint a heightmap or simulate societies on Earth. Study weather, build roads and schools, move your capital and direct a century of development. Use **Countries** for the economic ledger and **State orders** for diplomacy, research and armies. The simulation starts paused. Click **Play** to begin.
+## Crowns & Countries
 
-![World simulation](docs/earth.png)
+Choose **Grand campaign** or press **Enter**. Begin in 1444, 1836 or 1936. Pick Earth, generate a planet or paint your own terrain. The countries and families are fictional. To switch sides, open **Countries**, visit a capital and choose **Rule here** before your first order or clock tick.
+
+![The court and the political map](docs/court.png)
+
+Try building a school at your capital, then forming a cabinet in **Politics**. Teachers gain influence as education spreads. Establish a trade pact to ease migration, marry your heir abroad, or develop the province and tax its surplus. Later, build arsenals and send several corps on planned offensives. Press **Enter** to advance one month, **Space** to play or pause and **Tab** to compare states. The [campaign guide](docs/world.md) explains the choices and [design notes](docs/design-audit.md) trace their origins.
 
 ## Age of Sail
 
@@ -14,7 +18,7 @@ Command one of six maritime powers on a rotating Earth. Settle ports, secure tra
 
 ## First voyage
 
-Run `./Globe` from this folder. The executable finds shaders and data relative to itself. For the first voyage, choose **Baltic League** and **Begin campaign**.
+Run `./Globe` from this folder. The executable finds shaders and data relative to itself. For the first voyage, choose **Baltic League** and **New voyage**.
 
 1. Click **Riga** on the map or in Connected Ports, then **Settle**.
 2. Select **Gdansk** and **Build market**. You should have 38 gold remaining.
@@ -54,7 +58,7 @@ Use **Explore Earth** for a free camera without turns. **World** resets to a vie
 | F or F11, F2, F3 | Fullscreen, hide HUD, performance readout |
 | F5, F9 | Write or restore a manual save |
 
-**Continue campaign** opens `saves/voyage.sav`. Starting a new campaign replaces this autosave. The separate manual slot is `saves/charter.sav`. Saves replay the recorded orders, so ruleset changes can affect compatibility. Display preferences live in `settings.cfg`. Installed builds keep saves and preferences under the SDL user data folder for Gyerchak/Globe. A Linux source checkout keeps them beside the game.
+**Continue voyage** opens `saves/voyage.sav`. Starting a new campaign replaces this autosave. The separate manual slot is `saves/charter.sav`. Saves replay the recorded orders, so ruleset changes can affect compatibility. Display preferences live in `settings.cfg`. Installed builds keep saves and preferences under the SDL user data folder for Gyerchak/Globe. A Linux source checkout keeps them beside the game.
 
 ## Downloads
 

@@ -273,6 +273,12 @@ void App::key(SDL_Keycode k) {
         }
         if (k == SDLK_F2)
             hidden = !hidden;
+        if (sim->grand() && k >= SDLK_1 && k <= SDLK_9 && (SDL_GetModState() & SDL_KMOD_SHIFT)) {
+            desk = int(k - SDLK_1);
+            return;
+        }
+        if (sim->grand() && k == SDLK_RETURN)
+            advanceMonth();
         if (k == SDLK_HOME)
             place(sim->planet.countries[0].capital);
         if (k == SDLK_SPACE)
@@ -331,7 +337,7 @@ void App::key(SDL_Keycode k) {
     if (panel != Panel::None)
         return;
     if (mode == Mode::Title) {
-        if (k == SDLK_B) {
+        if (k == SDLK_B || k == SDLK_RETURN) {
             showSetup();
             return;
         }
@@ -339,7 +345,7 @@ void App::key(SDL_Keycode k) {
             multiplayer();
             return;
         }
-        if (k == SDLK_RETURN) {
+        if (k == SDLK_V) {
             if (canResume)
                 load(false);
             else
@@ -736,7 +742,7 @@ void App::frame(float dt, const string& shot) {
         overlay();
     if (noticeUntil != 0 && panel == Panel::None && !hidden) {
         float len = ui.width(Body, notice) + 32;
-        float y = mode == Mode::Campaign || sim ? 95 : height - 100;
+        float y = sim && sim->grand() ? 142 : mode == Mode::Campaign || sim ? 95 : height - 100;
         ui.rect({(width - len) * .5f, y - 18, len, 37}, alpha(ink, 238));
         ui.text(Body, {width / 2, y}, notice, sea, .5);
     }

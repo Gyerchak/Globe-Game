@@ -40,7 +40,8 @@ void App::showSetup() {
 void App::createWorld(bool resume) {
     try {
         auto candidate = resume ? Sandbox::restore(storage / "saves/world.sav")
-                                : std::make_unique<Sandbox>(useEarth, newSeed, seaLevel, age, core, radius);
+                                : std::make_unique<Sandbox>(useEarth, newSeed, seaLevel, age, core, radius,
+                                                            std::vector<uint8_t>{}, openingYear);
         sim = std::move(candidate);
     } catch (const std::exception& e) {
         panel = Panel::Create;
@@ -48,6 +49,9 @@ void App::createWorld(bool resume) {
         return;
     }
     mode = Mode::Sandbox;
+    desk = countryPage = 0;
+    if (sim->grand())
+        openingYear = sim->opening;
     panel = Panel::None;
     hidden = false;
     grid = layer = 0;
@@ -76,7 +80,7 @@ void App::place(int id) {
     cam = {};
     cam.lat = v.y;
     cam.lon = v.x;
-    cam.altitude = cam.target = .59f;
+    cam.altitude = cam.target = sim->grand() ? .92f : .59f;
     wheelAnchor.reset();
 }
 int App::cellAt(vec2 ll) const {
@@ -116,7 +120,7 @@ void App::action(Planet::Action order) {
 void App::changeSpeed(int delta) {
     auto& p = sim->planet;
     if (p.ticks >= sim->limit) {
-        message("The 100-year simulation has ended");
+        message("The campaign has ended");
         return;
     }
     if (delta == 0)
@@ -137,7 +141,7 @@ void App::worldDialog() {
     panelBox({x, y, w, h});
     ui.compass({x + 47, y + 44}, 23, gold);
     bool setup = panel == Panel::Create;
-    ui.text(Heading, {x + 88, y + 43}, setup ? "World sandbox" : "World almanac");
+    ui.text(Heading, {x + 88, y + 43}, setup ? "Grand campaign" : "World almanac");
     button({x + w - 70, y + 24, 39, 39}, "X", [this] { panel = Panel::None; });
     ui.rect({l, y + 85, w - 68, 1}, lineColor);
     if (setup) {
@@ -181,17 +185,24 @@ void App::worldDialog() {
         adjust(2, "Age", "Older landscapes have softer relief", age, 10, 0, 100, !useEarth);
         adjust(3, "Core activity", "Stronger uplift at converging plates", core, 10, 0, 100, !useEarth);
         adjust(4, "Radius", "Larger planets get more plates", radius, 10, 0, 100, !useEarth);
-        ui.text(Small, {l, y + 496},
-                notice.empty() ? "STARTS PAUSED    /    100 YEARS    /    ONE WORLD SAVE" : notice,
-                notice.empty() ? sea : gold, 0, 1.15, w - 70);
+        for (int i = 0; i < 3; i++) {
+            int date = std::array{1444, 1836, 1936}[i];
+            button(
+                {l + 229 * i, y + 468, 216, 39},
+                std::array{"1444   /   Crowns", "1836   /   Industry", "1936   /   Armour"}[i],
+                [this, date] { openingYear = date; }, "Play through 2035. The clock starts paused.",
+                openingYear == date);
+        }
+        if (!notice.empty())
+            ui.text(Small, {l, y + 520}, notice, gold, 0, 0, 665);
         button({l, y + 533, 157, 48}, "Random seed",
                [this] { newSeed = 1 + int(SDL_GetTicksNS() % 999999); });
         button(
             {l + 169, y + 533, 206, 48}, "Resume world", [this] { createWorld(true); },
-            "Load your last sandbox", false, canRestore);
+            "Load your most recent world", false, canRestore);
         button(
-            {l + 387, y + 533, 287, 48}, "Start simulation", [this] { createWorld(); },
-            canRestore ? "A new world replaces the previous sandbox when saved" : "Enter your capital", true);
+            {l + 387, y + 533, 287, 48}, "Begin campaign", [this] { createWorld(); },
+            canRestore ? "A new world replaces the previous world when saved" : "Enter your capital", true);
     } else {
         const auto& p = sim->planet;
         ui.text(Small, {l, y + 117},
@@ -208,15 +219,21 @@ void App::worldDialog() {
             "Markets increase trade. Income arrives at the start of each month.",
             "Space starts or pauses time. The speed buttons change how quickly days pass.",
             "Drag to rotate and pinch or scroll to zoom. Select a tile and press Locate to focus.",
-            "Select foreign land to trade or fight. Armies, diplomacy and study advance monthly."};
+            "Visit a foreign capital to arrange a marriage, sign a pact or declare war."};
         for (int i = 0; i < 7; i++)
             ui.text(Body, {l, y + 157 + 31.f * i}, lines[i], paper, 0, 0, 670);
         ui.rect({l, y + 375, 674, 1}, lineColor);
         ui.text(Small, {l, y + 402}, "YOUR CHARTER", gold, 0, 1.6);
-        ui.text(Body, {l, y + 436}, "Develop three schools, five markets and six roads within 100 years.",
+        ui.text(Body, {l, y + 436},
+                sim->grand()
+                    ? "Build three schools, five markets and six roads. Manage your realm until 2036."
+                    : "Develop three schools, five markets and six roads within 100 years.",
                 paper);
         ui.text(Body, {l, y + 467},
-                "This is an open simulation. Closing this menu resumes the previous clock speed.", dim);
+                sim->grand() ? "Before your first order, use Countries to choose a different realm. Enter "
+                               "advances one month."
+                             : "Closing this menu resumes the previous clock speed.",
+                dim, 0, 0, 670);
         button({l, y + 533, 157, 48}, "Save world", [this] {
             saveWorld();
             panel = Panel::None;
@@ -255,7 +272,7 @@ void App::inspectWorld() {
                 continue;
             if (auto xy = pt(id); xy && xy->x >= 0 && xy->x < width && xy->y >= 75 && xy->y < height - 70) {
                 ui.diamond(*xy, 7, ink);
-                ui.diamond(*xy, 5, countryTint(town.owner));
+                ui.diamond(*xy, 5, countryTint(p.emblem(town.owner)));
                 if (town.school)
                     ui.circle(*xy, 9, paper, 1);
                 registerBox({xy->x - 8, xy->y - 8, 16, 16}, [this, id] { sim->select(id); });
@@ -268,11 +285,26 @@ void App::inspectWorld() {
         if (!xy || xy->x < 0 || xy->x >= width || xy->y < 70 || xy->y >= height - 65)
             continue;
         auto at = *xy;
-        auto c = countryTint(int(i));
-        ui.circle(at, 9, ink);
-        ui.circle(at, 9, c, 1.5f);
-        ui.star(at, 6, c);
-        if (cam.altitude < 1.6f || i == 0) {
+        auto c = countryTint(p.emblem(int(i)));
+        if (s.grand())
+            crest(at, i == 0 ? 16 : 12, p.emblem(int(i)));
+        else {
+            ui.circle(at, 9, ink);
+            ui.circle(at, 9, c, 1.5f);
+            ui.star(at, 6, c);
+        }
+        if (s.grand() && s.layer == 1 && cam.altitude < 1.6f) {
+            // Widely spaced country names keep the map readable at strategic zoom.
+            string letters = nation.name;
+            for (auto& ch : letters)
+                if (ch >= 'a' && ch <= 'z')
+                    ch = char(ch - 'a' + 'A');
+            vec2 labelAt = at + vec2(0, 33);
+            float tracking = std::clamp(4 / cam.altitude, 2.f, 8.f);
+            for (auto shift : {vec2(-1, 0), vec2(1, 0), vec2(0, -1), vec2(0, 1)})
+                ui.text(Label, labelAt + shift, letters, ink, .5f, tracking, 134);
+            ui.text(Label, labelAt, letters, paper, .5f, tracking, 134);
+        } else if (cam.altitude < 1.6f || i == 0) {
             float length = ui.width(Small, nation.name) + 14;
             ui.rect({at.x - length * .5f, at.y + 15, length, 22}, alpha(ink, 218));
             ui.text(Small, at + vec2(0, 26), nation.name, c, .5f);
@@ -280,99 +312,107 @@ void App::inspectWorld() {
         registerBox({at.x - 10, at.y - 10, 20, 20}, [this, id = nation.capital] { place(id); });
     }
     if (auto pos = pt(s.selected)) {
-        float r = std::clamp(cam.focal * .007f / cam.altitude, 12.f, 65.f);
+        bool isCapital = cell.owner >= 0 && p.countries[cell.owner].capital == s.selected;
+        float r = std::clamp(cam.focal * .007f / cam.altitude, s.grand() && isCapital ? 21.f : 12.f, 65.f);
         ui.circle(*pos, r + 2, ink, 3);
         ui.circle(*pos, r + 1, paper, 1.6f);
     }
-    panelBox({0, 0, width, 67}, false);
-    ui.rect({0, 66, width, 1}, alpha(gold, 118));
-    ui.compass({39, 34}, 27, gold, cam.roll);
-    ui.text(Heading, {81, 31}, country.name, sea);
-    auto field = [&](float x, string_view title, string value, Color tint) {
-        ui.text(Small, {x, 20}, title, dim, 0, 1.35);
-        ui.text(Label, {x, 44}, value, tint);
-    };
-    field(202, "GOLD", std::to_string(country.gold), gold);
-    field(320, "PEOPLE", std::to_string(country.population), paper);
-    field(459, "TRADE", std::to_string(country.trade), sea);
-    field(568, "DATE",
-          format("{:02}.{:02}.{:03}   {:02}:{:02}", date.day, date.month, date.year, date.hour, date.minute),
-          paper);
-    float right = width - 439;
-    button({right, 14, 39, 39}, "-", [this] { changeSpeed(-1); });
-    ui.text(Mono, {right + 96, 34}, format("Speed {:02}", s.rate), dim, .5);
-    button({right + 154, 14, 39, 39}, "+", [this] { changeSpeed(1); });
-    button(
-        {right + 205, 14, 100, 39}, p.speed == 15 ? "Play" : "Pause", [this] { changeSpeed(0); },
-        "Space   /   Toggle clock", p.speed == 15);
-    button(
-        {right + 316, 14, 103, 39}, "Almanac", [this] { panel = Panel::WorldMenu; }, "Guide, save and exit");
-    float l = 35;
-    panelBox({18, 87, 291, 536});
-    Color owner = countryTint(cell.owner);
-    ui.rect({18, 87, 4, 70}, owner);
-    ui.text(Small, {l, 110},
-            cell.owner >= 0 ? p.countries[cell.owner].name : (cell.land() ? "UNCLAIMED" : "SEA"), owner, 0,
-            1.4);
-    ui.text(Mono, {291, 110}, format("No. {}", cell.region + 1), dim, 1);
-    ui.text(Heading, {l, 143}, Planet::name(cell.biome), paper, 0, 0, 170);
-    button({218, 128, 73, 30}, "Locate", [this] { place(sim->selected); });
-    auto ll = degreesAt(s.selected);
-    ui.text(Mono, {l, 177},
-            format("{:.2f}{}   {:.2f}{}   /   {}", std::abs(ll.y), ll.y < 0 ? 'S' : 'N', std::abs(ll.x),
-                   ll.x < 0 ? 'W' : 'E', Planet::name(cell.resource)),
-            dim, 0, 0, 258);
-    ui.rect({l, 197, 256, 1}, lineColor);
-    auto stat = [&](float y, string_view label, string value) {
-        ui.text(Body, {l, y}, label, dim);
-        ui.text(Bold, {291, y}, value, paper, 1, 0, 138);
-    };
-    stat(219, Planet::name(cell.weather), format("{} C   {} hPa", cell.temperature, cell.pressure));
-    stat(245, "Wind   /   current",
-         format("{},{}   /   {},{}", cell.windX, cell.windY, cell.currentX, cell.currentY));
-    stat(271, "Soil   /   forest", format("{}%   /   {}%", cell.soil, cell.forest));
-    stat(297, "River   /   rain", format("{}   /   {}", cell.river, cell.rain));
-    stat(323, "People   /   skill", format("{}   /   {}%", cell.population, cell.knowledge));
-    ui.rect({l, 344, 256, 1}, lineColor);
-    ui.text(Small, {l, 367}, cell.settled ? "TOWN ORDERS" : "LOCAL ORDERS", gold, 0, 1.5f);
-    for (int i = 0; i < 7; ++i) {
-        auto a = Planet::Action(i);
-        bool built = i == 0   ? cell.settled
-                     : i == 2 ? cell.farm
-                     : i == 3 ? cell.market
-                     : i == 4 ? cell.school
-                     : i == 5 ? cell.owner == 0
-                     : i == 6 ? s.selected == country.capital
-                              : false;
-        bool legal = cell.land() && cell.owner <= 0 && !built && (cell.owner == 0 || i == 0 || i == 5) &&
-                     (cell.settled || i == 0 || i == 2 || i == 5) && Planet::cost(a) <= country.gold;
-        string label = string(Planet::name(a)) + (built ? "  +" : format("  {}g", Planet::cost(a)));
+    if (s.grand()) {
+        strategyUI();
+        realmUI();
+    } else {
+        panelBox({0, 0, width, 67}, false);
+        ui.rect({0, 66, width, 1}, alpha(gold, 118));
+        ui.compass({39, 34}, 27, gold, cam.roll);
+        ui.text(Heading, {81, 31}, country.name, sea);
+        auto field = [&](float x, string_view title, string value, Color tint) {
+            ui.text(Small, {x, 20}, title, dim, 0, 1.35);
+            ui.text(Label, {x, 44}, value, tint);
+        };
+        field(202, "GOLD", std::to_string(country.gold), gold);
+        field(320, "PEOPLE", std::to_string(country.population), paper);
+        field(459, "TRADE", std::to_string(country.trade), sea);
+        field(568, "DATE",
+              format("{:02}.{:02}.{:03}   {:02}:{:02}", date.day, date.month, date.year, date.hour,
+                     date.minute),
+              paper);
+        float right = width - 439;
+        button({right, 14, 39, 39}, "-", [this] { changeSpeed(-1); });
+        ui.text(Mono, {right + 96, 34}, format("Speed {:02}", s.rate), dim, .5);
+        button({right + 154, 14, 39, 39}, "+", [this] { changeSpeed(1); });
         button(
-            {l + (i % 2) * 132.f, 389 + (i / 2) * 45.f, 124, 37}, label, [this, a] { action(a); },
-            built ? "Already built or owned" : tips[i], false, legal);
-    }
-    button(
-        {l + 132, 524, 124, 37}, "Go home", [this] { place(sim->planet.countries[0].capital); },
-        "Find your capital");
-    ui.text(Mono, {l, 592}, format("Road {}     Cloud {}%", cell.road ? "yes" : "no", cell.cloud), dim);
-    float x = width - 245;
-    panelBox({x, 87, 227, 169});
-    ui.text(Small, {x + 16, 110}, "YOUR CHARTER", gold, 0, 1.55);
-    int fulfilled = 0;
-    for (int i = 0; i < 3; i++) {
-        int goal = std::array{3, 5, 6}[i];
-        int n = s.progress[i];
-        if (n >= goal)
-            ++fulfilled;
-        ui.text(Body, {x + 16, 144 + i * 29.f}, std::array{"Schools", "Markets", "Road links"}[i], dim);
-        ui.text(Bold, {x + 208, 144 + i * 29.f}, format("{} / {}", n, goal), n >= goal ? sea : paper, 1);
-    }
-    ui.text(Small, {x + 16, 234},
-            fulfilled == 3              ? "CHARTER COMPLETE"
-            : p.ticks >= sim->limit ? "CENTURY ENDED"
+            {right + 205, 14, 100, 39}, p.speed == 15 ? "Play" : "Pause", [this] { changeSpeed(0); },
+            "Space   /   Toggle clock", p.speed == 15);
+        button(
+            {right + 316, 14, 103, 39}, "Almanac", [this] { panel = Panel::WorldMenu; },
+            "Guide, save and exit");
+        float l = 35;
+        panelBox({18, 87, 291, 536});
+        Color owner = countryTint(cell.owner);
+        ui.rect({18, 87, 4, 70}, owner);
+        ui.text(Small, {l, 110},
+                cell.owner >= 0 ? p.countries[cell.owner].name : (cell.land() ? "UNCLAIMED" : "SEA"), owner,
+                0, 1.4);
+        ui.text(Mono, {291, 110}, format("No. {}", cell.region + 1), dim, 1);
+        ui.text(Heading, {l, 143}, Planet::name(cell.biome), paper, 0, 0, 170);
+        button({218, 128, 73, 30}, "Locate", [this] { place(sim->selected); });
+        auto ll = degreesAt(s.selected);
+        ui.text(Mono, {l, 177},
+                format("{:.2f}{}   {:.2f}{}   /   {}", std::abs(ll.y), ll.y < 0 ? 'S' : 'N', std::abs(ll.x),
+                       ll.x < 0 ? 'W' : 'E', Planet::name(cell.resource)),
+                dim, 0, 0, 258);
+        ui.rect({l, 197, 256, 1}, lineColor);
+        auto stat = [&](float y, string_view label, string value) {
+            ui.text(Body, {l, y}, label, dim);
+            ui.text(Bold, {291, y}, value, paper, 1, 0, 138);
+        };
+        stat(219, Planet::name(cell.weather), format("{} C   {} hPa", cell.temperature, cell.pressure));
+        stat(245, "Wind   /   current",
+             format("{},{}   /   {},{}", cell.windX, cell.windY, cell.currentX, cell.currentY));
+        stat(271, "Soil   /   forest", format("{}%   /   {}%", cell.soil, cell.forest));
+        stat(297, "River   /   rain", format("{}   /   {}", cell.river, cell.rain));
+        stat(323, "People   /   skill", format("{}   /   {}%", cell.population, cell.knowledge));
+        ui.rect({l, 344, 256, 1}, lineColor);
+        ui.text(Small, {l, 367}, cell.settled ? "TOWN ORDERS" : "LOCAL ORDERS", gold, 0, 1.5f);
+        for (int i = 0; i < 7; ++i) {
+            auto a = Planet::Action(i);
+            bool built = i == 0   ? cell.settled
+                         : i == 2 ? cell.farm
+                         : i == 3 ? cell.market
+                         : i == 4 ? cell.school
+                         : i == 5 ? cell.owner == 0
+                         : i == 6 ? s.selected == country.capital
+                                  : false;
+            bool legal = cell.land() && cell.owner <= 0 && !built && (cell.owner == 0 || i == 0 || i == 5) &&
+                         (cell.settled || i == 0 || i == 2 || i == 5) && Planet::cost(a) <= country.gold;
+            string label = string(Planet::name(a)) + (built ? "  +" : format("  {}g", Planet::cost(a)));
+            button(
+                {l + (i % 2) * 132.f, 389 + (i / 2) * 45.f, 124, 37}, label, [this, a] { action(a); },
+                built ? "Already built or owned" : tips[i], false, legal);
+        }
+        button(
+            {l + 132, 524, 124, 37}, "Go home", [this] { place(sim->planet.countries[0].capital); },
+            "Find your capital");
+        ui.text(Mono, {l, 592}, format("Road {}     Cloud {}%", cell.road ? "yes" : "no", cell.cloud), dim);
+        float x = width - 245;
+        panelBox({x, 87, 227, 169});
+        ui.text(Small, {x + 16, 110}, "YOUR CHARTER", gold, 0, 1.55);
+        int fulfilled = 0;
+        for (int i = 0; i < 3; i++) {
+            int goal = std::array{3, 5, 6}[i];
+            int n = s.progress[i];
+            if (n >= goal)
+                ++fulfilled;
+            ui.text(Body, {x + 16, 144 + i * 29.f}, std::array{"Schools", "Markets", "Road links"}[i], dim);
+            ui.text(Bold, {x + 208, 144 + i * 29.f}, format("{} / {}", n, goal), n >= goal ? sea : paper, 1);
+        }
+        ui.text(Small, {x + 16, 234},
+                fulfilled == 3          ? "CHARTER COMPLETE"
+                : p.ticks >= sim->limit ? "CENTURY ENDED"
                                         : format("{} migrants this month", p.migrants),
-            sea);
-    strategyUI();
+                sea);
+        strategyUI();
+    }
     float bar = width * .5f - 322;
     panelBox({bar - 7, height - 74, 658, 55});
     for (int i = 0; i < 5; i++)
@@ -394,11 +434,16 @@ void App::inspectWorld() {
     button(
         {width - 258, height - 70, 111, 42}, "Countries", [this] { panel = Panel::Census; },
         "World ledger   [Tab]");
-    button({width - 138, height - 70, 120, 42}, "Next day", [this] {
-        auto& worldSim = sim->planet;
-        if (worldSim.ticks < sim->limit) {
-            sim->step(Planet::day);
-        }
-    });
+    if (s.grand())
+        button(
+            {width - 138, height - 70, 120, 42}, "Next month", [this] { advanceMonth(); },
+            "Advance one month   [Enter]");
+    else
+        button({width - 138, height - 70, 120, 42}, "Next day", [this] {
+            auto& worldSim = sim->planet;
+            if (worldSim.ticks < sim->limit) {
+                sim->step(Planet::day);
+            }
+        });
 }
 } // namespace globe

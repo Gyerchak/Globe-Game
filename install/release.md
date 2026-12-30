@@ -1,11 +1,12 @@
-Globe 0.4.0 · Oceans and connected play
+Globe 0.5.0 · Crowns & Countries
 
-- **Seafloor** maps real ocean relief using a reduced [GEBCO 2024 grid](https://doi.org/10.5285/1c44ce99-0a0d-5f4f-e063-7086abc0ea0f). In Explore Earth, press G three times or cycle the map button. Point at the globe to see the signed elevation. For gameplay only, never for navigation.
-- Android and iOS now include the same private-room multiplayer protocol as desktop. Host Age of Sail for 2–6 people. The world simulation and terrain editor remain solo.
-- The sandbox checkpoints after orders and during play. A failed save keeps the simulation open. Mobile controls use the safe display area.
+Choose **Grand campaign** to play on Earth, a generated planet or your custom map. Begin in 1444, 1836 or 1936. Open Countries, visit a capital and choose Rule here before the first order to change nations.
 
-Windows and Linux x86-64 use Vulkan. The Apple Silicon DMG is ad hoc signed without notarization. The Android ARM64 test APK may need a reinstall when the test signing key changes. Back up saves first. The unsigned ARM64 IPA requires signing before installation.
+- Direct taxes, spending, provincial integration, coalition politics, migration and laws. Schools, markets and roads affect the same people you recruit.
+- Arrange dynastic marriages, tutor an heir, and see inherited abilities and features through successive reigns.
+- Research fifteen advances beyond the founding inventions. Industrial campaigns add equipment, multiple corps, entrenchment, doctrine and offensive plans.
+- The new campaign is solo in this release. Private hosted rooms support Age of Sail for 2–6 people. Existing world saves retain their old rules.
 
-[World guide](https://github.com/Gyerchak/Globe-Game/blob/v0.4.0/docs/world.md) · [Hosting](https://github.com/Gyerchak/Globe-Game/blob/v0.4.0/docs/multiplayer.md) · [Data and licenses](https://github.com/Gyerchak/Globe-Game/blob/v0.4.0/NOTICE.md)
+[Campaign guide](https://github.com/Gyerchak/Globe-Game/blob/v0.5.0/docs/world.md) · [Hosting](https://github.com/Gyerchak/Globe-Game/blob/v0.5.0/docs/multiplayer.md) · [Licenses](https://github.com/Gyerchak/Globe-Game/blob/v0.5.0/NOTICE.md)
 
-Check SHA256SUMS before installing. Development takes place on rebuild-vulkan.
+Check SHA256SUMS before installing. The Apple Silicon DMG is ad hoc signed without notarization, the ARM64 IPA requires signing and the Android test APK may require a reinstall if the key changes. Back up saves before replacing an installation.

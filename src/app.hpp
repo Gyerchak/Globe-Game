@@ -59,6 +59,12 @@ class App {
     std::unique_ptr<Sandbox> sim;
     int newSeed = 417, seaLevel = 126, age = 50, core = 50, radius = 50;
     bool useEarth = true, canRestore = false;
+    int openingYear = 1444, desk = 0, countryPage = 0;
+    void realmUI();
+    void decree(Sandbox::Office, int);
+    void crest(vec2 center, float radius, int country);
+    void realmBox(Box b);
+    void advanceMonth();
     void createWorld(bool resume = false);
     void showSetup();
     std::unique_ptr<Editor> editor;

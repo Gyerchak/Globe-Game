@@ -5,6 +5,8 @@
 #include "society.hpp"
 #include "provinces.hpp"
 #include "dispatch.hpp"
+#include "academy.hpp"
+#include "treasury.hpp"
 #include <filesystem>
 #include <memory>
 #include <array>
@@ -29,9 +31,18 @@ struct Sandbox {
     bool grand() const { return opening != 0; }
     bool canChoose() const { return grand() && planet.ticks == 0 && moves.empty(); }
     void choose(int country);
-    enum class Office : int { Society = 40, Court = 60, Province = 80, Decision = 100 };
+    enum class Office : int {
+        Society = 40,
+        Court = 60,
+        Province = 80,
+        Decision = 100,
+        Academy = 120,
+        Treasury = 140
+    };
     std::string decree(Office office, int index);
     Dispatch petition;
+    Academy academy;
+    Treasury treasury;
     std::string dispatch;
     struct Record {
         int year, month;
@@ -44,6 +55,7 @@ struct Sandbox {
     void monthly();
     void step(uint64_t ticks);
     std::string command(Strategy::Command order);
+    std::string issue(int code, int id);
     int selected = -1, layer = 1, rate = 9;
     bool dirty = true, changed = true;
     std::vector<uint8_t> pixels;

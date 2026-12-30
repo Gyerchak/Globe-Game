@@ -52,8 +52,17 @@ validate: $(SHADERS)
 test-server: GlobeServer .obj/online-tests
 	.obj/online-tests .obj
 	sh tests/dedicated.sh
-WORLD_SOURCES := $(foreach type,planet world_map sandbox strategy society dynasty provinces dispatch,src/$(type).cpp src/$(type).hpp) src/render/geography.hpp
+WORLD_SOURCES := $(foreach type,planet world_map sandbox strategy society dynasty provinces dispatch academy treasury,src/$(type).cpp src/$(type).hpp) src/render/geography.hpp
 .obj/planet-tests: tests/planet.cpp $(WORLD_SOURCES) | .data/earth.map
+	@mkdir -p $(@D)
+	$(CXX) -Isrc -std=c++23 -O2 -Wall -Wextra $(filter %.cpp,$^) -o $@
+.obj/operations-tests: tests/operations.cpp src/strategy.cpp src/strategy.hpp src/planet.hpp src/planet.cpp
+	@mkdir -p $(@D)
+	$(CXX) -Isrc -std=c++23 -O2 -Wall -Wextra $(filter %.cpp,$^) -o $@
+.obj/treasury-tests: tests/treasury.cpp src/treasury.cpp src/treasury.hpp src/planet.cpp src/planet.hpp src/provinces.cpp src/provinces.hpp src/society.cpp src/society.hpp src/strategy.hpp
+	@mkdir -p $(@D)
+	$(CXX) -Isrc -std=c++23 -O2 -Wall -Wextra $(filter %.cpp,$^) -o $@
+.obj/academy-tests: tests/academy.cpp src/planet.cpp src/planet.hpp src/provinces.cpp src/provinces.hpp src/society.cpp src/society.hpp src/academy.cpp src/academy.hpp src/strategy.hpp
 	@mkdir -p $(@D)
 	$(CXX) -Isrc -std=c++23 -O2 -Wall -Wextra $(filter %.cpp,$^) -o $@
 .obj/dispatch-tests: tests/dispatch.cpp $(WORLD_SOURCES)
@@ -71,7 +80,10 @@ WORLD_SOURCES := $(foreach type,planet world_map sandbox strategy society dynast
 .obj/strategy-tests: tests/strategy.cpp src/strategy.cpp src/strategy.hpp src/planet.cpp src/planet.hpp
 	@mkdir -p $(@D)
 	$(CXX) -Isrc -std=c++23 -O2 -Wall -Wextra $(filter %.cpp,$^) -o $@
-test: validate .obj/dispatch-tests .obj/realm-tests .obj/dynasty-tests .obj/society-tests .obj/provinces-tests .obj/sim-tests .obj/map-tests .obj/planet-tests .obj/editor-tests .obj/strategy-tests test-server
+test: validate .obj/treasury-tests .obj/operations-tests .obj/academy-tests .obj/dispatch-tests .obj/realm-tests .obj/dynasty-tests .obj/society-tests .obj/provinces-tests .obj/sim-tests .obj/map-tests .obj/planet-tests .obj/editor-tests .obj/strategy-tests test-server
+	.obj/treasury-tests
+	.obj/operations-tests
+	.obj/academy-tests
 	.obj/dispatch-tests
 	.obj/realm-tests
 	.obj/dynasty-tests

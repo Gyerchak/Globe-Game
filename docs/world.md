@@ -1,6 +1,12 @@
-# World sandbox
+# Grand campaign
 
-Choose **World sandbox** on the title screen or press **B**. This mode is a separate solo simulation. The original Age of Sail campaign and its hosted multiplayer rooms still use annual turns.
+Choose **Grand campaign** or press **Enter** at the title screen. Crowns & Countries follows a fictional society from 1444, 1836 or 1936 through the end of 2035. The clock stops at 1 January 2036. Up to 24 powers can emerge. A tiny island world may have room for just one.
+
+- **1444** starts with a single field army slot and three founding inventions to discover.
+- **1836** opens industrial production, field guns, a second corps, doctrines and battle plans. Founding inventions and two discoveries per branch are available at the start.
+- **1936** adds armoured formations and the third corps. Three discoveries per branch are available at the start.
+
+Crossing 1836 or 1936 in play unlocks the new military choices. You still need to fund research and build arsenals. These dates are gameplay milestones, not historical starting borders.
 
 ## Start a world
 
@@ -8,24 +14,46 @@ Choose **World sandbox** on the title screen or press **B**. This mode is a sepa
 - **Generate planet** constructs new continents. Raise the sea level to flood lowlands. Age softens mountain ridges, core activity affects uplift, and radius changes the number of simulated plates. These are game parameters. They do not predict geological history.
 - The two options share a 512 × 256 grid with six neighbors per cell and an east-west seam. Drainage gathers over connected slopes. Rivers wear down terrain. Land and sea provinces grow independently from centers spaced by latitude and land area.
 
-![A generated district, settlements and roads](district.png)
+
 
 ## First steps
 
-1. You start at the capital of Aster with the clock paused. Your century charter asks for three schools, five markets and six roads.
-2. Build a **School**. Choose another settlement, shown as a diamond, and build a **Market** there. Capitals are stars.
+1. The game opens at Aster with the clock paused. To take a different throne, open **Countries**, visit a capital and click **Rule here** before issuing orders or starting the clock. The charter tracks three schools, five markets and six road links.
+2. Build a **School**. Choose another settlement, shown as a diamond, and build a **Market** there. Capitals carry shields.
 3. Select a town and build a **Road**. It finds the nearest town reachable across land without an existing direct connection. Trade favors different resources and markets at the ends. Long routes carry less.
 4. Choose **Play** or press **Space**. Each tick advances ten simulated minutes. The calendar uses 30-day months and twelve months per year. Speed 0 takes one tick per second. Speed 8 advances one day per second, and speed 14 advances one month per second. The menu pauses time.
-5. Check the **People** and **Weather** layers. Climate and soil affect growth. Storms and extreme temperatures reduce capacity. People move along roads towards more attractive towns. Schools raise knowledge, which spreads along trade routes.
+5. Check the **People** and **Weather** layers. Climate and soil affect growth. Storms and extreme temperatures reduce capacity. Travel connections and market access make towns more attractive to migrants. Schools raise knowledge, which spreads along trade routes.
 6. Claim a neighboring province or settle neutral land to expand. Use **Capital** on another owned town to move the seat of government and change that province's center.
 
-Your treasury receives two gold plus a third of trade volume rounded down each month. Other countries invest in their capitals and expand towards productive land. The simulation stops advancing after 100 years. The charter is a goal, not a prerequisite for continued play.
+## Governing a country
+
+All nine tabs share one population, treasury and clock. The top bar shows available gold and the previous month's net change. The three power reserves are administration (ADM), diplomacy (DIP) and military (MIL). Each can hold 200 points.
+
+| Tab | What to try | Consequence |
+| --- | --- | --- |
+| Local | Settle, claim or build at a selected hex. | An unclaimed province changes hands as a unit. Move a capital to shift its provincial centre. |
+| Provinces | Register new territory for 32 ADM. Grant autonomy to restore control. | Integration reduces overextension. More autonomy leaves less tax for the capital. Health, comfort, safety, influence and capacity come from local conditions. |
+| Politics | Click an occupation to invite or remove it. Gold marks the cabinet. Select a law and follow the vote. | Jobs determine clout. Grain and tool prices, laws and living conditions affect approval. Legitimacy influences the time needed to enact or repeal a law. Click the pending bill again to withdraw it. |
+| Court | Teach the heir in the current focus. Visit another capital to arrange a marriage. | Marriage locks the succession and provides a military access agreement. The two houses cannot declare war on each other while allied. |
+| Diplomacy | Visit another realm to negotiate trade or start a war. | One pact, one marriage alliance and one war can coexist. Each has a separate effect. |
+| Military | Recruit in a town and train before moving out. | Troops leave the local population and need supplies. Return home and disband to release surviving soldiers. |
+| Research | Fund the three foundations, then spend power on one of three branches. | Fifteen later advances require a date, knowledge and sometimes a school and trade. A pact satisfies the trade gate. A lost prerequisite suspends progress. |
+| Chronicle | Respond to a dispatch. | The first arrives in month five. Later decisions reflect prices, storms, succession and war. After four months the second option takes effect. |
+| Budget | Adjust taxes and choose among health, public works and defence. | Higher taxes raise unrest. Programmes need money each month. Surplus beyond the reserve builds public capital with diminishing returns. |
+
+![A cabinet debating open borders](politics.png)
+
+**Prices and migration.** An index of 100 means supply meets demand before duties. A monthly job census assigns residents to agriculture, craft production, trade and teaching. Connected towns compete for workers. A grant of 18 gold raises attraction at the selected town for twelve months. A pact or open borders allows foreign arrivals. War closes that route. Migration transfers people and can carry knowledge. Job counts refer to the census before that month's moves.
+
+**Family.** Each heir inherits one of two copies at each of eight loci from each parent. These influence abilities and the face shown at court. Tutoring is personal and ends with the pupil. Rulers retire once their successor is an adult. The family display keeps the current generation, spouse, two claimants and an heir's partner. Focus affects income, political support or command.
+
+**Budget.** Basic monthly income starts at two gold plus one third of trade volume rounded down. Laws, administration, the court, research, pacts, services and troops modify it. Civil upkeep scales with population, territory and trade. Services need a reserve of 40 gold after payment. The investment target rises with trade, population and war. Public capital loses 5% of its stock each month. Rival treasuries follow the same reserve curve.
 
 ## Controls and saves
 
-Use the mouse or touch to select a cell. Right drag or drag a finger to rotate, then scroll or pinch to zoom. **Orbit** returns to the global view. **Go home** centers the capital. **L** toggles the hex grid, **G** changes layers, and number keys **1–7** issue the orders shown on the left. **Almanac** opens the guide, save and exit controls.
+Use the mouse or touch to select a cell. Right drag or drag a finger to rotate, then scroll or pinch to zoom. **Orbit** returns to the global view. **Home capital** centers the capital. **L** toggles the hex grid, **G** changes layers, and number keys **1–7** issue the orders shown on the left. **Shift+1–9** opens a tab. Click the active tab to hide it. **Enter** pauses and advances to the next month. **Almanac** opens the guide, save and exit controls.
 
-**Save world** or **F5** writes a separate `saves/world.sav` journal. Successful orders create a checkpoint. While time runs, the game also checkpoints at 30-second intervals. Returning to the title screen saves changed worlds. If saving fails, the game stays in the paused simulation. **Resume world** reloads your last sandbox paused. Starting and saving a new world replaces that slot. Keep the same game version when exchanging saves. The journal recreates the planet from its seed, settings, time and orders.
+**Save world** or **F5** writes a separate `saves/world.sav` journal. Successful orders create a checkpoint. While time runs, the game also checkpoints at 30-second intervals. Returning to the title screen saves changed worlds. If saving fails, the game stays in the paused simulation. **Resume world** reloads your last world paused. Starting and saving a new world replaces that slot. Keep the same game version when exchanging saves. The journal recreates the planet from its seed, settings, time and orders.
 
 ## Reading the map
 
@@ -51,9 +79,9 @@ Choose **Edit terrain** during world setup or inside the Almanac. The editor wor
 - **Save map** writes `saves/terrain.pgm`. **Load map** reads that file and can be undone. Exchange binary PGM (P5) images at 512 × 256, one byte per cell, north first and west on the left. Maximum gray value is 255. Files from the editor record sea level in a comment. A file without that metadata uses the current level.
 - A generated campaign save embeds its custom starting heightmap. Loading it does not depend on the exchange file.
 
-## State orders
+## Campaign operations
 
-![Research and an army at the capital](strategy.png)
+
 
 Each month the simulation resolves growth, trade and migration before advancing your research, military and diplomatic orders. **Countries** or **Tab** pauses time, compares economies and lets you select another capital.
 
@@ -64,4 +92,8 @@ Each month the simulation resolves growth, trade and migration before advancing 
 5. Declare **War** on another power to enter its territory. Rivals march toward your capital. Combat uses troop numbers, training, home ground and terrain. Occupation and victories increase war score.
 6. **Peace** becomes available after three months or at +10 score. Gold changes hands according to the score and available treasury. **Annex** instead requires +10 and a stationary army in the selected non-capital enemy province. Defeat at −30 forces peace. Peace begins a twelve-month truce.
 
-The sandbox is a solo strategy model with one field army per side. It does not simulate a complete historical economy. Version 0.3 reads v0.2 journals. Its new journals include strategy orders and are not readable by older versions.
+7. At +15 score demand **Tribute** for up to three gold monthly for two years. At +20 use **Trade rights** to force a pact when you have an open slot.
+8. In the industrial era, select a market to open up to six production lines. **Refit** cycles the selected corps through available types for 12 equipment and 8 gold. Field guns and armour consume equipment on campaign. Food prices, unrest, local infrastructure and hostile ground affect supplies. **Dig in** holds and builds a defensive bonus. The doctrine button cycles the priorities of all corps.
+9. During war select an enemy hex, choose **Plan**, prepare for at least one month and click **Launch**. The map shows the objective, then the actual path. Use **Next corps** to command another formation. Concentrated corps fight together. Each occupied tile scores once. The opposing state fields a single army.
+
+A world uses a compact journal of up to 32,000 accepted orders. Reopening a long campaign can take time because it replays the simulation. Earlier v0.2–v0.4 journals retain their century, route migration and single-army rules. Older builds cannot read new journals. Age of Sail uses separate saves and annual turns.

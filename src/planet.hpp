@@ -34,6 +34,7 @@ struct Planet {
     struct Country {
         std::string name;
         int capital, gold, population = 0, trade = 0;
+        int emblem = -1;
         bool operator==(const Country&) const = default;
     };
     struct Route {
@@ -54,10 +55,15 @@ struct Planet {
     int speed = 15;        // 0..14 slow to fast, 15 paused
     std::uint64_t ticks = 0;
     bool managedMigration = false; // Historical replays use route-only migration.
-    int migrants = 0; // people relocated in the last month
+    int migrants = 0;              // people relocated in the last month
     explicit Planet(std::uint32_t seed = 1, int seaLevel = 126, std::span<const std::uint8_t> heights = {},
-                    int age = 50, int core = 50, int radius = 50);
+                    int age = 50, int core = 50, int radius = 50, bool grand = false);
     static int index(int x, int y);
+    int emblem(int owner) const {
+        return owner >= 0 && owner < int(countries.size()) && countries[owner].emblem >= 0
+                   ? countries[owner].emblem
+                   : owner;
+    }
     Date date() const;
     void advance(std::uint64_t ticks);
     void totals();
@@ -77,7 +83,7 @@ struct Planet {
     void drain();
     void environment();
     void provinces();
-    void found();
+    void found(bool grand);
     void weather();
     void economy();
 

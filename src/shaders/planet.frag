@@ -107,6 +107,7 @@ void main() {
         vec3 col=mix(textureLod(zones,uv,0).rgb,cell.rgb,closeup);
         float grain=noise(uv*vec2(2671.,1340.))*.65+noise(uv*vec2(5132.,2566.))*.35;
         col+=(grain-.5)*.05;
+        bool realms=display.w==1.||display.w==9.;
         if(display.w>=8.){
             // Preserve Earth detail under the simulated data. The coast switches
             // to the playable hex footprint on approach.
@@ -115,11 +116,28 @@ void main() {
             vec2 du=exp2(lod)/vec2(8192.,4096.);
             float grad=textureLod(terrain,uv+du,lod).r-textureLod(terrain,uv-du,lod).r;
             vec3 sea=mix(vec3(.026,.13,.224),vec3(.09,.45,.53),exp(-earth.g*5.));
-            if(display.w<=9.)col=mix(sea,col,mix(earth.b,cell.a,closeup));
+            if(display.w<=9.)col=mix(sea,col,mix(earth.b,step(.5,cell.a),closeup));
             col*=1.+clamp(grad*display.z,-.37,.37);
         }
-        if(display.y>0.||display.w==1.||display.w==9.){
-            float intensity=display.y>0.?.48:.23;
+        if(realms) {
+            // Draw the nearest hex edge only when the adjacent province differs.
+            vec2 delta=(st-closest)*vec2(1.,.8660254);
+            bool diagonal=local.x<1.7320508*local.y;
+            int side=(diagonal?(delta.y>0.?4:2):0)+(delta.x>0.?1:0);
+            int packedEdges=int(round(cell.a*255.));
+            if((packedEdges&(1<<side))!=0) {
+                bool picked=(packedEdges&64)!=0;
+                float weight=picked?2.45:1.15;
+                float stroke=1.-smoothstep(.0,px*weight,border);
+                vec3 pen=picked?vec3(1.,.94,.62):vec3(.11,.12,.15);
+                float inkWeight=packedEdges<128?.20:picked?1.:.60;
+                col=mix(col,pen,stroke*inkWeight*(1.-smoothstep(.13,.5,px)));
+            }
+            col+=(grain-.5)*.043;
+            if(packedEdges<128) col+=.036*gridLine(uv*vec2(24.,12.),1.);
+        }
+        if(display.y>0.){
+            float intensity=.48;
             col=mix(col,vec3(.05,.13,.17),line*intensity*(1.-smoothstep(.06,.22,px)));
         }
         float view=clamp(sqrt(disc/(1.+dot(q,q))),0.,1.);
