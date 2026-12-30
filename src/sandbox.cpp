@@ -401,7 +401,7 @@ void Sandbox::step(uint64_t ticks) {
     if (planet.ticks >= limit)
         planet.speed = 15;
 }
-void Sandbox::update(float seconds) {
+void Sandbox::update(double seconds) {
     uint64_t then = planet.ticks;
     if (then >= limit) {
         planet.speed = 15;
@@ -409,7 +409,7 @@ void Sandbox::update(float seconds) {
     }
     if (planet.speed == 15)
         return;
-    milliseconds += std::clamp(seconds, 0.f, .1f) * 1000;
+    milliseconds += std::clamp(seconds, 0., 1.05) * 1000;
     int dt = int(milliseconds);
     milliseconds -= dt;
     step(planet.elapsedTicks(dt));

@@ -1,10 +1,12 @@
 # Globe
 
-[Download the latest release](https://github.com/Gyerchak/Globe-Game/releases/latest) · [Grand campaign](docs/world.md) · [Hosted play](docs/multiplayer.md) · [Notices](NOTICE.md)
+[Download the latest release](https://github.com/Gyerchak/Globe-Game/releases/latest) · [Grand campaign](docs/world.md) · [Map survey](docs/map-system.md) · [Hosted play](docs/multiplayer.md) · [Notices](NOTICE.md)
 
 ## Crowns & Countries
 
 Choose **Grand campaign** or press **Enter**. Begin in 1444, 1836 or 1936. Pick Earth, generate a planet or paint your own terrain. Use **Draw borders** to assign starting provinces and move their centres. The countries and families are fictional. To switch sides, open **Countries**, visit a capital and choose **Rule here** before your first order or clock tick.
+
+Press **L twice** to survey a location. The map shows the original Earth land and sea IDs, province, elevation and estimated local conditions. Follow drainage on Terrain, compare wind and currents on Weather, or inspect monthly migration on People.
 
 ![The court and the political map](docs/court.png)
 
@@ -94,4 +96,4 @@ New profiles follow the display refresh rate with VSync. Existing profiles keep 
 
 The benchmark disables VSync when supported and exercises rotation, the campaign view, detailed terrain, UI hover, rapid panning and the hex grid. See [measurements and test conditions](docs/performance.md).
 
-The tracked 8K atlas and land ranges suffice for play. The recovered local build also uses a 1 GiB `assets/earth/detail.bin` for deep zoom. See the [map importer](import/README.md), [design sources](docs/rebuild.md) and [validation report](docs/verification.md). The MIT license covers the code. See [data and font terms](NOTICE.md).
+The tracked 8K atlas and land ranges suffice for play. Deep zoom can use the optional local `assets/earth/detail.pack`. Run `make detail-pack` when you have the original 1 GiB `assets/earth/detail.bin`. The loader accepts either file. See the [map importer](import/README.md), [design sources](docs/rebuild.md) and [validation report](docs/verification.md). The MIT license covers the code. See [data and font terms](NOTICE.md).

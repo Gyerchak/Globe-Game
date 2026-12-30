@@ -27,6 +27,12 @@ The two 32768 × 32768 inputs must already align in equirectangular coordinates.
 
 The distance transform uses two sweeps with cardinal cost 1 and diagonal cost 1.4. Longitude wraps. Latitude stops at the poles. This provides a shading approximation in texture space. Distances vary with latitude and encode no measured bathymetry.
 
+## Pack the optional 32K map
+
+In the game folder, run `make detail-pack` with the original `assets/earth/detail.bin` present. The tool writes a fresh temporary pack, verifies every decoded tile against the original and replaces the local `assets/earth/detail.pack` only on success. Run `make verify-detail` for the whole-file comparison, corruption checks, seam and pole tests, and a short CPU read benchmark. Both files are ignored by Git. Keep the original as the import source. A pack alone is sufficient on a second machine with the same atlas.
+
+The eight-byte header starts with `GLB32K` and contains the format version. Each of 16,384 directory entries stores the little-endian payload length and an Adler-32 checksum. Constant tiles store a byte. A nonuniform tile can store raw bytes or independent 8 × 8 blocks of minimum values and bit-packed differences. The loader bounds-checks the directory and validates tiles when requested. An unreadable tile disables the pack and retries the complete window from the raw map if present. Otherwise the base atlas remains available. A checksum catches corruption and cannot detect a valid pack from another planet. Regenerate or reverify the pack after replacing its source.
+
 ## Import the earlier hex provinces
 
 Set `EXPORT` to the directory containing the original July 25 `landprovinces.txt` and `seaprovinces.txt`. From the game root, run

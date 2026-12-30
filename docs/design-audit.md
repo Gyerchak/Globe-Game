@@ -1,5 +1,11 @@
 # Globe design checklist
 
+## Map recovery · 30 December 2026
+
+The [world survey](map-system.md) connects strategic provinces to the July land and sea directory. The June plan specifies zoom-dependent, visible sections. The current implementation calculates camera coverage, refreshes the affected sections and streams nearby high-resolution terrain when available. It keeps stable campaign IDs, supports polar and date-line views, and extends the previous maximum camera altitude from 11 to 28. Relief intensity remains adjustable. The sphere uses terrain shading, with a spherical silhouette.
+
+The June 27 source at `10a2b94` contains actual packers for static geography, infrastructure, province and country IDs, social values, daily and hourly climate, monthly population, and river and volcano data. This goes beyond the directory listing in the earlier audit. The proposed X and Y fields in the province packer were initially zero. The active simulation derives coordinates from its cell index. Hourly survey values are computed on demand. No active volcano simulation, historical ethnic census or independently specified lake heights were recovered. The July 25 survey's pixel and colour conventions are verified separately from the grand campaign rules.
+
 ## Crowns & Countries · 30 December 2026
 
 The [grand campaign](world.md) is the default starting point. The 0.6 council mode lets two to six players govern Aster together. The final score combines population, territory, trade, resident knowledge and wellbeing. The political map keeps the original globe, hex picking, topography, climate, asymmetric provinces, roads and terrain editor. Country selection, cabinets, families, economic orders, war, research and decisions use one simulation. Dates, fictional houses, the balance numbers and victory goals are game design choices. No files from the reference games were imported.

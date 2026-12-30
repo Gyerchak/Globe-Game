@@ -336,6 +336,19 @@ void App::smoke() {
     createWorld();
     require(sim && sim->planet.speed == 15, "paused sandbox");
     frame(.016f);
+    sim->planet.speed = 0;
+    require(idleTimeout() == 1000 && idleTimeout(43) == 957, "slow clock deadline");
+    idleClock(.375);
+    require(!sim->planet.ticks && idleTimeout() == 625, "fractional clock wait");
+    idleClock(.625);
+    require(sim->planet.ticks == 1, "one second at minimum speed");
+    sim->planet.speed = 14;
+    require(idleTimeout() == 16, "clock-only redraw rate");
+    panel = Panel::WorldMenu;
+    idleClock(1.);
+    require(sim->planet.ticks == 1, "paused menu");
+    panel = Panel::None;
+    sim->planet.speed = 15;
     action(Planet::Action::School);
     require(sim->planet.cells[sim->selected].school, "build school");
     changeSpeed(0);
@@ -670,16 +683,23 @@ int main(int argc, char** argv) {
         while (!app.quit) {
             SDL_Event e;
             const bool networkChanged = app.network();
-            if (int timeout = app.idleTimeout(); !first && !networkChanged && timeout != 0) {
+            auto sinceFrame = duration_cast<milliseconds>(globe::Clock::now() - previous).count();
+            if (int timeout = app.idleTimeout(int(std::min<int64_t>(sinceFrame, 1000)));
+                !first && !networkChanged && timeout != 0) {
                 // Check the socket while idle without redrawing the whole board on every poll.
                 bool polling = app.online() && (timeout < 0 || timeout > 25);
                 if (polling)
                     timeout = 25;
-                if (timeout < 0 ? SDL_WaitEvent(&e) : SDL_WaitEventTimeout(&e, timeout))
-                    app.event(e);
-                else if (polling)
+                bool minimized = SDL_GetWindowFlags(window.get()) & SDL_WINDOW_MINIMIZED;
+                bool input = timeout < 0 ? SDL_WaitEvent(&e) : SDL_WaitEventTimeout(&e, timeout);
+                if (!input && polling)
                     continue;
-                previous = globe::Clock::now() - milliseconds(8);
+                auto woke = globe::Clock::now();
+                if (!minimized)
+                    app.idleClock(duration<double>(woke - previous).count());
+                previous = woke;
+                if (input)
+                    app.event(e);
             }
             auto begin = globe::Clock::now();
             while (SDL_PollEvent(&e))
@@ -687,6 +707,7 @@ int main(int argc, char** argv) {
             if (SDL_GetWindowFlags(window.get()) & SDL_WINDOW_MINIMIZED) {
                 if (SDL_WaitEventTimeout(&e, app.online() ? 25 : 250))
                     app.event(e);
+                previous = globe::Clock::now();
                 continue;
             }
             float dt = std::min(duration<float>(begin - previous).count(), .075f);

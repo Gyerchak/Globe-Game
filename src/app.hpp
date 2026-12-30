@@ -154,7 +154,8 @@ class App {
     void frame(float dt, const std::string& shot = {});
     void sample(string_view view);
     void benchmark(int frames);
-    int idleTimeout() const;
+    int idleTimeout(int sinceFrameMs = 0) const;
+    void idleClock(double seconds);
     void smoke();
     net::Path profile = "saves/online";
     void multiplayer();

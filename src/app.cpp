@@ -631,8 +631,8 @@ void App::event(const SDL_Event& e) {
         break;
     }
 }
-int App::idleTimeout() const {
-    if (diagnostics || streaming() || (sim && panel == Panel::None && sim->planet.speed != 15))
+int App::idleTimeout(int sinceFrameMs) const {
+    if (diagnostics || streaming())
         return 0;
     if (mode != Mode::Title && panel == Panel::None) {
         if (cam.altitude != cam.target)
@@ -643,11 +643,25 @@ int App::idleTimeout() const {
             if (keys[k])
                 return 0;
     }
-    // A notification only changes the image twice, on arrival and expiry.
+    int delay = -1;
+    if (offlineWorld && sim && panel == Panel::None && !editor && !borderDraft) {
+        const int next = sim->planet.nextTickMs();
+        // Keep input event-driven. A fast clock alone needs at most one
+        // redraw per 16 ms. A slow clock sleeps until its next 10-minute tick.
+        if (next >= 0)
+            delay = std::max(0, std::max(16, next) - sinceFrameMs);
+    }
     if (!noticeUntil)
-        return -1;
+        return delay;
     auto now = SDL_GetTicks();
-    return noticeUntil > now ? int(noticeUntil - now) : 0;
+    int noticeDelay = noticeUntil > now ? int(noticeUntil - now) : 0;
+    return delay < 0 ? noticeDelay : std::min(delay, noticeDelay);
+}
+void App::idleClock(double seconds) {
+    // Apply the wait at the old rate before processing a pause or speed
+    // change. Do not accrue suspended, minimized or multiplayer time.
+    if (offlineWorld && sim && !borderDraft && !editor && panel == Panel::None && sim->planet.speed != 15)
+        sim->update(seconds);
 }
 void App::move(float dt) {
     if (mode == Mode::Title || panel != Panel::None)

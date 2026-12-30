@@ -84,7 +84,7 @@ struct Sandbox {
     bool save(const std::filesystem::path&) const;
     static std::unique_ptr<Sandbox> restore(const std::filesystem::path&);
     std::string apply(Planet::Action action);
-    void update(float seconds);
+    void update(double seconds);
     void select(int cell);
 
   private:

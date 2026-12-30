@@ -84,6 +84,15 @@ void calendar() {
     require(a.date().hour == 23 && a.date().minute == 50, "End of day");
     a.advance(1);
     require(a.date().day == 2 && !a.date().hour, "Next day");
+    require(b.nextTickMs() == -1, "Paused deadline");
+    for (int speed = 0; speed <= 14; ++speed) {
+        auto clock = a;
+        clock.speed = speed;
+        auto left = clock.nextTickMs();
+        require(left >= 1 && left <= 1000 && !clock.elapsedTicks(left - 1) && clock.nextTickMs() == 1 &&
+                    clock.elapsedTicks(1) > 0,
+                "Tick deadline");
+    }
     a.speed = 14;
     for (int i = 0; i < 62; ++i)
         a.update(16);

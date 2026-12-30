@@ -71,6 +71,7 @@ struct Planet {
     void advance(std::uint64_t ticks);
     void totals();
     std::uint64_t elapsedTicks(int elapsedMs);
+    int nextTickMs() const;
     bool update(int elapsedMs);
     std::string act(Action action, int cell, int country = 0);
 

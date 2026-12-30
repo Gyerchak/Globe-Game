@@ -68,11 +68,13 @@ All nine tabs share one population, treasury and clock. The top bar shows availa
 
 ## Controls and saves
 
-Use the mouse or touch to select a cell. Right drag or drag a finger to rotate, then scroll or pinch to zoom. **Orbit** returns to the global view. **Home capital** centers the capital. **L** toggles the hex grid, **G** changes layers, and number keys **1–7** issue the orders shown on the left. **Shift+1–9** opens a tab. Click the active tab to hide it. **Enter** pauses and advances to the next month. **Almanac** opens the guide, save and exit controls.
+Use the mouse or touch to select a cell. Right drag or drag a finger to rotate, then scroll or pinch to zoom. **Orbit** returns to the global view. **Home capital** centers the capital. **L** cycles the strategic grid, survey and plain map, **G** changes layers, and number keys **1–7** issue the orders shown on the left. **Shift+1–9** opens a tab. Click the active tab to hide it. **Enter** pauses and advances to the next month. **Almanac** opens the guide, save and exit controls.
 
 **Save world** or **F5** writes a separate `saves/world.sav` journal. Successful orders create a checkpoint. While time runs, the game also checkpoints at 30-second intervals. Returning to the title screen saves changed worlds. If saving fails, the game stays in the paused simulation. **Resume world** reloads your last world paused. Starting and saving a new world replaces that slot. Keep the same game version when exchanging saves. The journal recreates the planet from its seed, settings, time and orders.
 
 ## Reading the map
+
+The [survey guide](map-system.md) explains fine Earth IDs, local weather, movement and the province grid. Press **L twice** and click a point to see its readings. Double-click to inspect the point at close range. The selection pin stays local during council play.
 
 | Layer | What to look for |
 | --- | --- |

@@ -632,8 +632,15 @@ void Planet::advance(std::uint64_t count) {
     if (ticks / day != previous / day)
         weather();
 }
+namespace {
+constexpr int rates[]{1, 2, 4, 8, 12, 24, 48, 72, 144, 288, 432, 720, 1440, 2160, 4320};
+}
+int Planet::nextTickMs() const {
+    if (speed < 0 || speed >= int(std::size(rates)))
+        return -1;
+    return (1000 - remainder + rates[speed] - 1) / rates[speed];
+}
 std::uint64_t Planet::elapsedTicks(int elapsedMs) {
-    static constexpr int rates[]{1, 2, 4, 8, 12, 24, 48, 72, 144, 288, 432, 720, 1440, 2160, 4320};
     if (speed < 0 || speed >= int(std::size(rates)) || elapsedMs <= 0)
         return false;
     auto total = std::uint64_t(elapsedMs) * rates[speed] + remainder;

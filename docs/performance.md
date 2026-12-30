@@ -1,5 +1,25 @@
 # Performance update
 
+## Map survey · 30 December 2026
+
+Compared with v0.7.0 at `3909168`, the native cell array fell from 88 to 40 bytes per cell. Persistent climate fell from 16 to 3 bytes per cell. At 512 × 256 that saves **7.625 MiB per simulated world** across those arrays. Coast distances are temporary during construction. The host and each client simulate a separate world. The optional packed reader caches up to 4 MiB of decoded terrain in a graphical client.
+
+A GCC 16.2.1 C++23 test on one Ryzen 5 5600G core alternated four runs for each build with five warm-ups and 160 measured updates per scene. These are median CPU map painting times, excluding rendering, input and simulation. The same seed, layer, view, 1,440 × 900 viewport and selection sequence were used in both builds.
+
+| Update | v0.7.0 full redraw | Visible sections | Bytes requested for upload |
+| --- | ---: | ---: | ---: |
+| Political map | 3.052 ms | 0.676 ms | 111,616 |
+| Close survey | 3.034 ms | 0.041 ms | 6,144 |
+| Orbit | 3.115 ms | 1.429 ms | 235,520 |
+| Weather | 2.460 ms | 0.620 ms | 111,616 |
+| Select another hex | 3.047 ms | 0.161 ms | 25,088 average |
+
+The old transfer was 524,288 bytes in every case. The new transfer varies with camera position and visible boundaries. In 125 test views, 675,992 visible rays and their neighbouring samples matched the complete reference map.
+
+The local lossless map packed 1,073,741,824 source bytes into 144,741,123 bytes. All 16,384 tiles matched. In a separate warm-cache test, 64 back-and-forth 321-pixel shifts averaged 241,223 requested payload bytes per window instead of 2,359,296. A raw-only and a packed-only 1,366 × 768 survey capture matched byte-for-byte.
+
+**Frame throughput.** Four alternating runs per build on the RTX 3060 used Clang 23, Vulkan, 1,600 × 900, VSync off, 180 warm-up frames and 1,600 measured frames per scene. Median mean submission time was 0.324 → 0.334 ms on the political map, 0.338 → 0.357 ms on Military, 0.320 → 0.319 ms in the atlas survey and 0.244 → 0.232 ms in orbit. The moving-camera results are mixed. The largest gains came on map changes and memory use. A stationary, running solo world now waits for clock deadlines and input, limiting clock-only redraws to one every 16 ms at high speed. At minimum speed it can sleep for one second between ticks.
+
 ## Grand campaign · 30 December 2026
 
 A fixed-seed weather cache stores 512 × 256 signed noise samples, one byte each. The prevailing wind shifts the lookup independently on each latitude. Three interleaved GCC C++23 trials of 1,080 daily steps produced median times of 2.574 seconds before and 1.591 seconds after the change on the Ryzen 5 5600G. All daily weather and economy hashes matched for a full year on seed 19, both with and without route-based migration.
