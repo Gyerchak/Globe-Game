@@ -15,6 +15,13 @@ struct Society {
         int grant = -1, months = 0, votes = 0;
         bool operator==(const State&) const = default;
     };
+    struct Movement {
+        int from, to, count;
+        bool international;
+        bool operator==(const Movement&) const = default;
+    };
+    // Only the latest monthly transfers, replayed from the unmodified rules.
+    std::vector<Movement> movement;
     std::vector<State> states;
     std::string event;
     void initialise(Planet&);

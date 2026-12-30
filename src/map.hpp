@@ -44,7 +44,10 @@ struct Hex {
     int byte() const { return y * stride + x / 8; }
     int bit() const { return 1 << (x % 8); }
     static Hex at(vec2 lonlat) {
-        double x = (lonlat.x / 360. + .5) * 65536., y = (.5 - lonlat.y / 180.) * 32768.;
+        // +180 and -180 are one meridian. The last *pixel* before +180
+        // still belongs to the historical eastern column.
+        double u = lonlat.x / 360. + .5;
+        double x = (u - std::floor(u)) * 65536., y = std::clamp((.5 - lonlat.y / 180.) * 32768., 0., 32767.);
         double r = y / 9., q = x / (6. * std::sqrt(3.)) - r * .5, s = -q - r;
         int i = std::round(q), j = std::round(r), k = std::round(s);
         auto di = std::abs(i - q), dj = std::abs(j - r), dk = std::abs(k - s);
@@ -73,7 +76,7 @@ struct Camera {
         east = e * std::cos(roll) + n * std::sin(roll);
         north = n * std::cos(roll) - e * std::sin(roll);
     }
-    void zoom(float d) { target = std::clamp(target * std::exp(d), .0014f, 11.f); }
+    void zoom(float d) { target = std::clamp(target * std::exp(d), .0014f, 28.f); }
     void update(float dt) {
         altitude *= std::exp(std::log(target / altitude) * (1 - std::exp(-11.f * dt)));
         if (std::abs(target / altitude - 1.f) < .0001f)

@@ -14,5 +14,10 @@ constexpr std::uint32_t countryTint(int owner) {
 // Call when the displayed data, layer, or selected cell changes. Row zero faces north.
 // Layers: 0 terrain, 1 countries, 2 weather, 3 resources, 4 population and knowledge.
 // Pass -1 for no selection. The destination needs at least four bytes per cell.
+struct MapRect {
+    int x, y, w, h;
+};
+// The returned mask lists region IDs modulo 64. Collisions can only cause an extra repaint.
+std::uint64_t paintRect(const Planet&, int layer, std::span<std::uint8_t> rgba, int selected, MapRect);
 void paintWorld(const Planet&, int layer, std::span<std::uint8_t> rgba, int selected);
 } // namespace globe

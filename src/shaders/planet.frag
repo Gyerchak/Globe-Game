@@ -48,7 +48,7 @@ float landHeight(vec2 uv,vec2 su,float fade,float lod){
     return h;
 }
 vec3 provinceGrid(vec2 uv,vec3 col){
-    vec2 p=uv*vec2(65536.,32768.);
+    vec2 p=vec2(fract(uv.x)*65536.,min(32767.,uv.y*32768.));
     const float width=10.392304845;
     float r=p.y/9.,q=p.x/width-r*.5;
     vec3 axial=vec3(q,r,-q-r);
@@ -62,7 +62,9 @@ vec3 provinceGrid(vec2 uv,vec3 col){
     vec2 center=vec2((float(cell.x)+float(cell.y)*.5)*width,float(cell.y)*9.);
     vec2 local=abs(p-center);
     float edge=width*.5-max(local.x,dot(local,vec2(.5,.8660254)));
-    float pixel=max(.01,length(fwidth(p))*.56);
+    vec2 gx=dFdx(p),gy=dFdy(p);
+    gx.x-=round(gx.x/65536.)*65536.;gy.x-=round(gy.x/65536.)*65536.;
+    float pixel=max(.01,length(abs(gx)+abs(gy))*.56);
     float visible=1.-smoothstep(.38,1.35,pixel);
     vec3 c=land?vec3(.99,.78,.4):vec3(.32,.8,1.);
     float tint=.045+.07*hash(vec2(idx));
@@ -83,40 +85,94 @@ void main() {
     float t=area/(1.+alt+sqrt(disc));
     vec3 n=normalize(outward.xyz*(1.+alt-t)+(east.xyz*q.x+north.xyz*q.y)*t);
     vec2 uv=vec2(atan(n.x,n.z)/(2.*pi)+.5,.5-asin(clamp(n.y,-1.,1.))/pi);
+    vec2 dx=dFdx(uv),dy=dFdy(uv);
+    dx.x-=round(dx.x);dy.x-=round(dy.x);
+    vec2 res=vec2(8192.,4096.);
+    float patchWeight=0.;
+    vec2 su=vec2(0.);
+    if (detail.w>0.) {
+        vec2 dist=uv*32768.-detail.xy;
+        dist.x-=round(dist.x/32768.)*32768.;
+        su=.5+dist/detail.z;
+        patchWeight=(1.-smoothstep(.34,.485,max(abs(su.x-.5),abs(su.y-.5))))*(1.-smoothstep(.08,.22,alt));
+    }
     if(display.x==3.){
         // The odd-row hex centers match the simulation's six-neighbor graph.
         vec2 dims=vec2(textureSize(zones,0)), st=uv*dims;
-        vec2 closest=vec2(0.);
-        float best=10.;
-        for(int k=-1;k<=1;++k){
-            float row=clamp(floor(st.y)+float(k),0.,dims.y-1.);
-            float shift=mod(row,2.)*.5;
-            vec2 center=vec2(floor(st.x-shift)+.5+shift,row+.5);
-            vec2 d=(st-center)*vec2(1.,.8660254);
-            float score=dot(d,d);
-            if(score<best){best=score;closest=center;}
-        }
+        // Only the two rows bracketing the sample can win. The closest
+        // centre on either row is at most half a cell away in longitude.
+        vec2 rows=clamp(floor(st.y-.5)+vec2(0.,1.),0.,dims.y-1.);
+        vec2 shifts=mod(rows,2.)*.5;
+        vec2 cols=floor(st.x-shifts);
+        vec2 x=cols+.5+shifts;
+        vec2 y=rows+.5;
+        vec2 ex=st.x-x,ey=(st.y-y)*.8660254;
+        vec2 dist2=ex*ex+ey*ey;
+        bool lower=dist2.y<dist2.x;
+        vec2 closest=lower?vec2(x.y,y.y):vec2(x.x,y.x);
+        ivec2 id=ivec2(lower?vec2(cols.y,rows.y):vec2(cols.x,rows.x));
+        if(id.x<0)id.x+=int(dims.x);
+        if(id.x>=int(dims.x))id.x-=int(dims.x);
         vec2 local=abs((st-closest)*vec2(1.,.8660254));
         float border=.5-max(local.x,dot(local,vec2(.5,.8660254)));
-        vec2 footprint=fwidth(st);
+        vec2 footprint=(abs(dx)+abs(dy))*dims;
         float px=max(.002,.65*length(footprint));
         float line=1.-smoothstep(.0,px,border);
-        vec2 cellUV=vec2(floor(closest.x-.5*mod(floor(closest.y),2.))+.5,closest.y)/dims;
-        vec4 cell=textureLod(zones,cellUV,0.);
+        vec4 cell=texelFetch(zones,id,0);
         float closeup=1.-smoothstep(.52,1.8,alt);
-        vec3 col=mix(textureLod(zones,uv,0).rgb,cell.rgb,closeup);
+        vec3 col=cell.rgb;
+        if(closeup<1.)col=mix(textureLod(zones,uv,0).rgb,col,closeup);
         float grain=noise(uv*vec2(2671.,1340.))*.65+noise(uv*vec2(5132.,2566.))*.35;
         col+=(grain-.5)*.05;
         bool realms=display.w==1.||display.w==9.;
         if(display.w>=8.){
             // Preserve Earth detail under the simulated data. The coast switches
             // to the playable hex footprint on approach.
-            float lod=clamp(log2(px*16.),0.,6.);
+            float lod=clamp(.5*log2(max(.000001,max(dot(dx*res,dx*res),dot(dy*res,dy*res)))),0.,7.);
             vec4 earth=textureLod(terrain,uv,lod);
-            vec2 du=exp2(lod)/vec2(8192.,4096.);
-            float grad=textureLod(terrain,uv+du,lod).r-textureLod(terrain,uv-du,lod).r;
-            vec3 sea=mix(vec3(.026,.13,.224),vec3(.09,.45,.53),exp(-earth.g*5.));
-            if(display.w<=9.)col=mix(sea,col,mix(earth.b,step(.5,cell.a),closeup));
+            float grad=0.;
+            if(display.z>0.) {
+                vec2 du=exp2(lod)/res;
+                if(patchWeight==0.)grad=textureLod(terrain,uv+du,lod).r-textureLod(terrain,uv-du,lod).r;
+                else{
+                    du=mix(du,vec2(1./32768.),patchWeight);
+                    vec2 ds=du*32768./detail.z;
+                    grad=landHeight(uv+du,su+ds,patchWeight,lod)-landHeight(uv-du,su-ds,patchWeight,lod);
+                }
+            }
+            if(display.w<=9.) {
+                // In survey mode the fine shoreline is geographic. Orders stay on the
+                // strategic hex grid even when the two coast resolutions disagree.
+                float coast=mix(earth.b,step(.5,cell.a),closeup);
+                float showSurvey=display.y==2.?1.-smoothstep(.17,.55,alt):0.;
+                vec3 sea=mix(vec3(.026,.13,.224),vec3(.09,.45,.53),exp(-earth.g*5.));
+                if(showSurvey>0.) {
+                    float fine=earth.b;
+                    float h=earth.r;
+                    if(patchWeight>0.) {
+                        float sampleHeight=textureLod(survey,su,0.).r;
+                        fine=mix(fine,smoothstep(.001,.012,sampleHeight),patchWeight);
+                        h=mix(h,sampleHeight,patchWeight);
+                    }
+                    // Overlay colours stay readable above the same 32K height
+                    // field used for surveying in the free atlas.
+                    float lat=abs(n.y);
+                    float dry=smoothstep(.06,.32,lat)*(1.-smoothstep(.42,.68,lat));
+                    vec3 low=mix(vec3(.13,.29,.21),vec3(.43,.57,.30),smoothstep(.1,.75,lat));
+                    low=mix(low,vec3(.85,.70,.41),dry*dry*.68);
+                    vec3 rock=mix(vec3(.41,.44,.33),vec3(.72,.60,.46),smoothstep(.20,.43,h));
+                    vec3 hill=mix(low,rock,smoothstep(.06,.27,h));
+                    hill=mix(hill,vec3(.94,.94,.87),smoothstep(.54,.82,h+lat*.14));
+                    hill+=vec3(.05*(grain-.5));
+                    col=mix(col,hill,showSurvey*(realms?.66:.95));
+                    float bathymetry=earth.g*earth.g;
+                    vec3 depth=mix(vec3(.15,.55,.57),vec3(.033,.22,.33),smoothstep(.0,.13,bathymetry));
+                    depth=mix(depth,vec3(.018,.064,.17),smoothstep(.1,.58,bathymetry));
+                    sea=mix(sea,depth,showSurvey);
+                    coast=mix(coast,fine,showSurvey);
+                }
+                col=mix(sea,col,coast);
+            }
             col*=1.+clamp(grad*display.z,-.37,.37);
         }
         if(realms) {
@@ -136,8 +192,9 @@ void main() {
             col+=(grain-.5)*.043;
             if(packedEdges<128) col+=.036*gridLine(uv*vec2(24.,12.),1.);
         }
+        if(display.y==2. && display.w>=8.)col=provinceGrid(uv,col);
         if(display.y>0.){
-            float intensity=.48;
+            float intensity=display.y==1.?.48:.29;
             col=mix(col,vec3(.05,.13,.17),line*intensity*(1.-smoothstep(.06,.22,px)));
         }
         float view=clamp(sqrt(disc/(1.+dot(q,q))),0.,1.);
@@ -148,19 +205,8 @@ void main() {
         result=vec4(col,1.);
         return;
     }
-    vec2 dx=dFdx(uv),dy=dFdy(uv);
-    dx.x-=round(dx.x);dy.x-=round(dy.x);
-    vec2 res=vec2(8192.,4096.);
-    float lod=clamp(log2(max(length(dx*res),length(dy*res))),0.,7.);
+    float lod=clamp(.5*log2(max(.000001,max(dot(dx*res,dx*res),dot(dy*res,dy*res)))),0.,7.);
     vec4 a=textureLod(terrain,uv,lod);
-    float patchWeight=0.;
-    vec2 su=vec2(0.);
-    if (detail.w>0.) {
-        vec2 dist=uv*32768.-detail.xy;
-        dist.x-=round(dist.x/32768.)*32768.;
-        su=.5+dist/detail.z;
-        patchWeight=(1.-smoothstep(.34,.485,max(abs(su.x-.5),abs(su.y-.5))))*(1.-smoothstep(.08,.22,alt));
-    }
     float land=a.b;
     float h=mix(a.r,a.a,.24);
     if(patchWeight>0.){

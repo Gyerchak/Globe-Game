@@ -73,6 +73,15 @@ void App::message(string s) {
     noticeUntil = SDL_GetTicks() + 3000;
 }
 void App::gridMode() {
+    if (sim && sim->grand() && !borderDraft && !editor) {
+        grid = (grid + 1) % 3;
+        surveyPin.reset();
+        if (grid == 1)
+            message("Strategic hexes   /   Press L again for survey");
+        if (grid == 2)
+            message("Select a point to survey   /   Double-click for detail");
+        return;
+    }
     grid = (grid + 1) % 3;
     if (grid == 1)
         message("Survey grid   /   Zoom in to see individual cells");
@@ -313,8 +322,12 @@ void App::key(SDL_Keycode k) {
             changeSpeed(-1);
         if (k == SDLK_R)
             world();
-        if (k == SDLK_L)
-            grid = !grid;
+        if (k == SDLK_L) {
+            if (sim->grand())
+                gridMode();
+            else
+                grid = !grid;
+        }
         if (k == SDLK_G) {
             sim->layer = (sim->layer + 1) % 5;
             sim->dirty = sim->changed = true;
@@ -611,7 +624,7 @@ void App::event(const SDL_Event& e) {
             wheelAnchor = mouse;
             if (std::ranges::any_of(spots, [&](auto& spot) { return spot.box.has(mouse); }))
                 wheelAnchor.reset();
-            cam.zoom(-e.wheel.y * .115f * (e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -1.f : 1.f));
+            cam.zoom(-e.wheel.y * .085f * (e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -1.f : 1.f));
         }
         break;
     default:
@@ -619,7 +632,7 @@ void App::event(const SDL_Event& e) {
     }
 }
 int App::idleTimeout() const {
-    if (diagnostics || (!sim && gpu.streaming()) || (sim && panel == Panel::None && sim->planet.speed != 15))
+    if (diagnostics || streaming() || (sim && panel == Panel::None && sim->planet.speed != 15))
         return 0;
     if (mode != Mode::Title && panel == Panel::None) {
         if (cam.altitude != cam.target)
@@ -652,7 +665,7 @@ void App::move(float dt) {
         cam.roll += dt * speed * (keys[SDL_SCANCODE_Q] - keys[SDL_SCANCODE_E]);
         cam.pan = glm::clamp(cam.pan, vec2(-.43f), vec2(.43f));
         if ((!editor && !borderDraft) || !(SDL_GetModState() & SDL_KMOD_CTRL))
-            cam.zoom((keys[SDL_SCANCODE_X] - keys[SDL_SCANCODE_Z]) * dt * speed * .84f);
+            cam.zoom((keys[SDL_SCANCODE_X] - keys[SDL_SCANCODE_Z]) * dt * speed * .76f);
     }
     // Preserve the geographic point under the wheel while a zoom settles.
     if (wheelAnchor && cam.altitude != cam.target) {
@@ -734,11 +747,12 @@ void App::frame(float dt, const string& shot) {
         if (offlineWorld && !borderDraft && sim->changed && sim->planet.ticks &&
             SDL_GetTicks() >= checkpointAfter)
             checkpoint();
-        if (sim->dirty) {
-            paintWorld(sim->planet, sim->layer, sim->pixels, sim->selected);
-            gpu.putMap(sim->pixels);
-            sim->dirty = false;
-        }
+        auto view = cam;
+        view.center += inset;
+        auto patches =
+            tiles.update(sim->planet, sim->layer, sim->selected, view, canvas, sim->pixels, sim->dirty);
+        gpu.putMap(sim->pixels, patches);
+        sim->dirty = false;
     }
     Scene scene{};
     scene.screen = {canvas, 0, 0};
@@ -751,7 +765,11 @@ void App::frame(float dt, const string& shot) {
     scene.north = {cam.north, 0};
     scene.outward = {cam.out, 0};
     scene.east.w = scene.north.w = -1;
-    if (grid == 2 && Box{0, 0, width, height}.has(mouse)) {
+    if (grid == 2 && sim && sim->earth && !editor && !borderDraft) {
+        auto hex = Hex::at(surveyed());
+        scene.east.w = hex.x;
+        scene.north.w = hex.y;
+    } else if (grid == 2 && Box{0, 0, width, height}.has(mouse)) {
         if (auto p = cam.pick(mouse)) {
             auto hex = Hex::at(coords(*p));
             scene.east.w = hex.x;

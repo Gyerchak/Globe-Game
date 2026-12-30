@@ -149,11 +149,14 @@ void legislate(State& s, bool ai, std::string& event, int budget) {
 } // namespace
 void Society::initialise(Planet& p) {
     states.assign(p.countries.size(), State{});
+    movement.clear();
+    movement.reserve(states.size());
     event.clear();
     assess(p, false, -1, -1);
 }
 void Society::month(Planet& p, int pact, int enemy) {
     event.clear();
+    movement.clear();
     p.migrants = 0;
     assess(p, true, pact, enemy);
 }
@@ -217,6 +220,7 @@ void Society::assess(Planet& p, bool advance, int pact, int enemy) {
         if (from.knowledge > to.knowledge)
             ++to.knowledge;
         p.migrants += move;
+        movement.push_back({origin.low, markets[best].high, move, i != best});
         if (best != i) {
             p.countries[i].population -= move;
             p.countries[best].population += move;

@@ -115,8 +115,7 @@ void Sandbox::select(int i) {
         return;
     if (selected != i)
         changed = true;
-    selected = i;
-    dirty = true;
+    selected = i; // Rendering tracks both sides of selection changes.
 }
 std::string Sandbox::apply(Planet::Action a) {
     if (planet.ticks >= limit)
@@ -191,6 +190,7 @@ void Sandbox::choose(int country) {
     exchange(crown);
     exchange(next);
     crown = next;
+    dirty = true;
     provinces.initialise(planet);
     council();
     measure();

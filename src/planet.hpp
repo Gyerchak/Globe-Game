@@ -9,9 +9,9 @@ namespace globe {
 struct Planet {
     static constexpr int w = 512, h = 256, size = w * h;
     static constexpr int day = 144, month = 30 * day, year = 12 * month;
-    enum class Biome { Ocean, Ice, Tundra, Desert, Grassland, Woodland, Rainforest, Alpine };
-    enum class Resource { None, Fish, Grain, Timber, Iron, Copper, Salt };
-    enum class Weather { Clear, Cloudy, Rain, Snow, Storm };
+    enum class Biome : std::uint8_t { Ocean, Ice, Tundra, Desert, Grassland, Woodland, Rainforest, Alpine };
+    enum class Resource : std::uint8_t { None, Fish, Grain, Timber, Iron, Copper, Salt };
+    enum class Weather : std::uint8_t { Clear, Cloudy, Rain, Snow, Storm };
     enum class Action { Settle, Road, Farm, Market, School, Claim, Capital };
     static std::string_view name(Biome);
     static std::string_view name(Resource);
@@ -19,15 +19,18 @@ struct Planet {
     static std::string_view name(Action);
     static int cost(Action);
     struct Cell {
-        int elevation = 0, temperature = 0, pressure = 0;
-        int windX = 0, windY = 0, currentX = 0, currentY = 0; // east and south
-        int cloud = 0, rain = 0, soil = 0, forest = 0;
-        int population = 0, knowledge = 0, owner = -1, region = -1;
-        int river = 0, downstream = -1;
-        bool road = false, settled = false, farm = false, market = false, school = false;
+        // Keep identifiers and economic totals wide. Cell indices can exceed 65535.
+        int population = 0, knowledge = 0, owner = -1, region = -1, downstream = -1;
+        // Daily weather writes stay together. Mean (-93..34), season (±17) and gust (±5) fit a signed byte.
+        std::int16_t pressure = 0;
+        std::int8_t temperature = 0, windX = 0, windY = 0;
+        std::uint8_t cloud = 0, rain = 0;
+        Weather weather = Weather::Clear;
+        std::int8_t currentX = 0, currentY = 0; // east and south
         Biome biome = Biome::Ocean;
         Resource resource = Resource::None;
-        Weather weather = Weather::Clear;
+        std::uint8_t elevation = 0, soil = 0, forest = 0, river = 0;
+        bool road : 1 = false, settled : 1 = false, farm : 1 = false, market : 1 = false, school : 1 = false;
         bool land() const { return biome != Biome::Ocean; }
         bool operator==(const Cell&) const = default;
     };
@@ -73,15 +76,16 @@ struct Planet {
 
   private:
     struct Climate {
-        int mean, moisture, coast, altitude;
+        std::int8_t mean;
+        std::uint8_t moisture, altitude;
     };
     std::vector<Climate> climate;
     std::vector<std::int8_t> fronts;
     std::uint32_t frontSeed = 0;
     int remainder = 0;
     void terrain(std::span<const std::uint8_t>);
-    void drain();
-    void environment();
+    void drain(std::span<int> coastDistance);
+    void environment(std::span<const int> coastDistance);
     void provinces();
     void found(bool grand);
     void weather();

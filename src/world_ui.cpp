@@ -22,14 +22,6 @@ constexpr string_view legend[]{"Rivers in cyan   /   Roads in amber",
                                "Blue to red by heat   /   Cyan rain   /   Violet storms",
                                "Gold grain   /   Green timber   /   Orange copper",
                                "Amber population   /   Cyan knowledge   /   Ivory both"};
-vec2 degreesAt(int i) {
-    return {(i % Planet::w + .5f + .5f * ((i / Planet::w) & 1)) * 360 / Planet::w - 180,
-            90 - (i / Planet::w + .5f) * 180 / Planet::h};
-}
-vec3 cellNormal(int i) {
-    auto v = degreesAt(i);
-    return normal(v.x, v.y);
-}
 } // namespace
 void App::showSetup() {
     panel = Panel::Create;
@@ -80,8 +72,9 @@ void App::saveWorld(bool silent) {
         message("World save failed");
 }
 void App::place(int id) {
+    surveyPin.reset();
     sim->select(id);
-    auto v = degreesAt(id);
+    auto v = cellDegrees(id);
     cam = {};
     cam.lat = v.y;
     cam.lon = v.x;
@@ -107,7 +100,12 @@ int App::cellAt(vec2 ll) const {
 }
 void App::selectCell(vec2 ll, bool center) {
     int id = cellAt(ll);
-    if (center)
+    if (grid == 2 && sim->grand()) {
+        sim->select(id);
+        surveyPin = ll;
+        if (center)
+            focusSurvey(ll, std::min(cam.target, .032f));
+    } else if (center)
         place(id);
     else
         sim->select(id);
@@ -283,19 +281,23 @@ void App::inspectWorld() {
     auto& cell = p.cells[s.selected];
     auto date = p.date();
     auto pt = [&](int id) { return cam.project(cellNormal(id)); };
+    if (s.grand())
+        mapArrows();
     if (cam.altitude < 1.6f) {
-        for (const auto& route : p.routes) {
-            bool highlight = route.from == s.selected || route.to == s.selected;
-            std::optional<vec2> prev;
-            for (int id : route.path) {
-                auto xy = pt(id);
-                if (xy && prev) {
-                    ui.line(*xy, *prev, alpha(ink, 155), highlight ? 4 : 2.5);
-                    ui.line(*xy, *prev, highlight ? paper : gold, highlight ? 2.3f : 1.3f);
+        if (!s.grand() ||
+            !((s.layer == 2 && vectors) || (s.layer == 4 && migrations) || (grid == 2 && s.layer == 0)))
+            for (const auto& route : p.routes) {
+                bool highlight = route.from == s.selected || route.to == s.selected;
+                std::optional<vec2> prev;
+                for (int id : route.path) {
+                    auto xy = pt(id);
+                    if (xy && prev) {
+                        ui.line(*xy, *prev, alpha(ink, 155), highlight ? 4 : 2.5);
+                        ui.line(*xy, *prev, highlight ? paper : gold, highlight ? 2.3f : 1.3f);
+                    }
+                    prev = xy;
                 }
-                prev = xy;
             }
-        }
         for (int id : s.towns) {
             auto& town = p.cells[id];
             if (town.owner < 0 || id == p.countries[town.owner].capital)
@@ -341,7 +343,18 @@ void App::inspectWorld() {
         }
         registerBox({at.x - 10, at.y - 10, 20, 20}, [this, id = nation.capital] { place(id); });
     }
-    if (auto pos = pt(s.selected)) {
+    if (grid == 2 && s.grand()) {
+        auto ll = surveyed();
+        if (auto pos = cam.project(normal(ll.x, ll.y))) {
+            for (int i = 0; i < 4; i++) {
+                vec2 d(i == 0 ? 1 : i == 1 ? -1 : 0, i == 2 ? 1 : i == 3 ? -1 : 0);
+                ui.line(*pos + d * 8.f, *pos + d * 17.f, ink, 3.8f);
+                ui.line(*pos + d * 8.f, *pos + d * 17.f, paper, 1.7f);
+            }
+            ui.circle(*pos, 6, ink, 3);
+            ui.circle(*pos, 6, gold, 1.5);
+        }
+    } else if (auto pos = pt(s.selected)) {
         bool isCapital = cell.owner >= 0 && p.countries[cell.owner].capital == s.selected;
         float r = std::clamp(cam.focal * .007f / cam.altitude, s.grand() && isCapital ? 21.f : 12.f, 65.f);
         ui.circle(*pos, r + 2, ink, 3);
@@ -386,7 +399,7 @@ void App::inspectWorld() {
         ui.text(Mono, {291, 110}, format("No. {}", cell.region + 1), dim, 1);
         ui.text(Heading, {l, 143}, Planet::name(cell.biome), paper, 0, 0, 170);
         button({218, 128, 73, 30}, "Locate", [this] { place(sim->selected); });
-        auto ll = degreesAt(s.selected);
+        auto ll = cellDegrees(s.selected);
         ui.text(Mono, {l, 177},
                 format("{:.2f}{}   {:.2f}{}   /   {}", std::abs(ll.y), ll.y < 0 ? 'S' : 'N', std::abs(ll.x),
                        ll.x < 0 ? 'W' : 'E', Planet::name(cell.resource)),
@@ -455,12 +468,49 @@ void App::inspectWorld() {
             {}, i == s.layer);
     button({bar + 531, height - 67, 54, 41}, "-", [this] { cam.zoom(.38f); });
     button({bar + 590, height - 67, 54, 41}, "+", [this] { cam.zoom(-.38f); });
-    auto label = legend[s.layer];
-    float span = ui.width(Small, label) + 28;
-    ui.rect({(width - span) / 2, height - 112, span, 29}, alpha(ink, 210));
-    ui.text(Small, {width / 2, height - 98}, label, paper, .5f);
+    string_view label = grid == 2 ? s.earth ? "Fine survey   /   Click to pin   /   Orders use the larger hex"
+                                            : "Local survey   /   Click to pin a point"
+                                  : legend[s.layer];
+    if (s.grand() && s.layer == 2) {
+        float left = width * .5f - 238;
+        panelBox({left - 7, height - 121, 490, 40});
+        ui.text(Small, {left + 4, height - 101}, "Blue cold   /   Red warm", paper);
+        for (int i = 0; i < 3; i++)
+            button(
+                {left + 173 + i * 102.f, height - 116, 97, 30}, std::array{"Weather", "Wind", "Currents"}[i],
+                [this, i] { vectors = i; }, "Arrows show motion. Longer arrows mean stronger flow.",
+                vectors == i);
+    } else if (s.grand() && s.layer == 4) {
+        float left = width * .5f - 245;
+        panelBox({left - 7, height - 121, 504, 40});
+        ui.text(Small, {left + 5, height - 101},
+                migrations ? format("{} moved   /   Gold local   /   Aqua abroad", p.migrants)
+                           : string(legend[4]),
+                paper, 0, 0, 308);
+        button(
+            {left + 322, height - 116, 167, 30}, migrations ? "Hide migration" : "Show migration",
+            [this] { migrations = !migrations; },
+            "Transfers last month. Select a count to visit the destination.", migrations);
+    } else {
+        if (s.grand() && s.layer == 0 && grid == 2)
+            label = "Cyan traces the selected drainage path";
+        float span = ui.width(Small, label) + 28;
+        ui.rect({(width - span) / 2, height - 112, span, 29}, alpha(ink, 210));
+        ui.text(Small, {width / 2, height - 98}, label, paper, .5f);
+    }
     button({18, height - 70, 106, 42}, "Orbit", [this] { world(); }, "Reset camera");
-    button({135, height - 70, 98, 42}, grid ? "Grid on" : "Grid off", [this] { grid = !grid; });
+    button(
+        {135, height - 70, 98, 42},
+        grid == 2 ? "Survey"
+        : grid    ? "Hex grid"
+                  : "Grid off",
+        [this] {
+            if (sim->grand())
+                gridMode();
+            else
+                grid = !grid;
+        },
+        s.grand() ? "Cycle strategic hexes, survey and off   [L]" : "Toggle grid", grid == 2);
     button(
         {width - 258, height - 70, 111, 42}, "Countries", [this] { panel = Panel::Census; },
         "World ledger   [Tab]");

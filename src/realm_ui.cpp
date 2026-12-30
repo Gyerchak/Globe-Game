@@ -193,86 +193,92 @@ void App::realmUI() {
         registerBox(b, [this, i] { desk = desk == i ? -1 : i; });
     }
     // A compact outliner doubles as navigation to the home, war and foreign capitals.
-    float rx = width - 226, r = rx + 15;
-    realmBox({rx, 75, 211, 284});
-    ui.text(Small, {r, 98}, format("RANK  {} / {}", s.stats[0].rank, s.stats.size()), gold, 0, 1.3);
-    registerBox({r, 80, 181, 31}, [this] {
-        countryPage = (sim->stats[0].rank - 1) / 12;
-        panel = Panel::Census;
-    });
-    ui.text(Mono, {rx + 196, 98}, st.era == 2 ? "ARMOUR" : st.era ? "INDUSTRY" : "CROWNS", sky, 1);
-    ui.rect({r, 114, 181, 1}, brass);
-    auto monitor = [&](int index, string_view text, string value, Color tint, int page) {
-        float y = 135 + index * 26.f;
-        Box b{r - 4, y - 12, 189, 25};
-        if (b.has(mouse))
-            ui.rect(b, rgb(0x223946));
-        ui.text(Body, {r, y}, text, dim);
-        ui.text(Bold, {r + 180, y}, value, tint, 1, 0, 86);
-        registerBox(b, [this, page] { desk = page; });
-    };
-    monitor(0, "Legitimacy", format("{}%", pop.legitimacy), pop.legitimacy < 40 ? scarlet : paper, 2);
-    monitor(1, "Unrest", format("{}%", pop.unrest), pop.unrest > 25 ? scarlet : sea, 2);
-    monitor(2, "Territory", format("{} prov.", s.stats[0].regions), paper, 1);
-    monitor(3, "Trade pact", nation(st.pact), sea, 4);
-    monitor(4, st.enemy >= 0 ? "War score" : "Dynastic tie",
-            st.enemy >= 0 ? format("{:+}", st.score) : nation(st.ally), st.enemy >= 0 ? scarlet : gold, 4);
-    monitor(5, "Research",
-            st.studying              ? format("{}%", st.research)
-            : s.academy.project >= 0 ? format("{}%", s.academy.progress)
-                                     : "Idle",
-            paper, 6);
-    button(
-        {r, 287, 181, 33}, "Home capital", [this] { place(sim->planet.countries[0].capital); },
-        "Go home   [Home]");
-    ui.text(Small, {r + 90, 337},
-            format("Schools {}  /  Markets {}  /  Roads {}", s.progress[0], s.progress[1], s.progress[2]),
-            gold, .5f, 0, 180);
-    if (ended) {
-        realmBox({rx, 369, 211, 111});
-        ui.text(Small, {r, 391}, "FINAL STANDINGS", gold, 0, 1.2);
-        ui.text(Label, {r, 417},
-                s.stats[0].rank == 1 ? "Victory" : format("Rank {} / {}", s.stats[0].rank, s.stats.size()),
-                paper);
+    if (grid == 2)
+        surveyUI();
+    else {
+        float rx = width - 226, r = rx + 15;
+        realmBox({rx, 75, 211, 284});
+        ui.text(Small, {r, 98}, format("RANK  {} / {}", s.stats[0].rank, s.stats.size()), gold, 0, 1.3);
+        registerBox({r, 80, 181, 31}, [this] {
+            countryPage = (sim->stats[0].rank - 1) / 12;
+            panel = Panel::Census;
+        });
+        ui.text(Mono, {rx + 196, 98}, st.era == 2 ? "ARMOUR" : st.era ? "INDUSTRY" : "CROWNS", sky, 1);
+        ui.rect({r, 114, 181, 1}, brass);
+        auto monitor = [&](int index, string_view text, string value, Color tint, int page) {
+            float y = 135 + index * 26.f;
+            Box b{r - 4, y - 12, 189, 25};
+            if (b.has(mouse))
+                ui.rect(b, rgb(0x223946));
+            ui.text(Body, {r, y}, text, dim);
+            ui.text(Bold, {r + 180, y}, value, tint, 1, 0, 86);
+            registerBox(b, [this, page] { desk = page; });
+        };
+        monitor(0, "Legitimacy", format("{}%", pop.legitimacy), pop.legitimacy < 40 ? scarlet : paper, 2);
+        monitor(1, "Unrest", format("{}%", pop.unrest), pop.unrest > 25 ? scarlet : sea, 2);
+        monitor(2, "Territory", format("{} prov.", s.stats[0].regions), paper, 1);
+        monitor(3, "Trade pact", nation(st.pact), sea, 4);
+        monitor(4, st.enemy >= 0 ? "War score" : "Dynastic tie",
+                st.enemy >= 0 ? format("{:+}", st.score) : nation(st.ally), st.enemy >= 0 ? scarlet : gold,
+                4);
+        monitor(5, "Research",
+                st.studying              ? format("{}%", st.research)
+                : s.academy.project >= 0 ? format("{}%", s.academy.progress)
+                                         : "Idle",
+                paper, 6);
         button(
-            {r, 434, 181, 32}, "See results",
-            [this] {
-                countryPage = 0;
-                panel = Panel::Census;
-            },
-            {}, true);
-    } else if (news.remaining > 0) {
-        realmBox({rx, 369, 211, 111});
-        ui.text(Small, {r, 391}, format("DECISION   /   {} MO LEFT", news.remaining), gold, 0, 1.1, 181);
-        ui.text(Bold, {r, 416}, news.title, paper, 0, 0, 181);
-        button(
-            {r, 434, 181, 32}, "Read dispatch", [this] { desk = 7; }, "Choose a response before the deadline",
-            true);
-    } else if (s.canChoose() && !councilRoom()) {
-        realmBox({rx, 369, 211, 149});
-        ui.text(Small, {r, 392}, "BEFORE YOU BEGIN", gold, 0, 1.1f);
-        ui.text(Body, {r, 417}, "Choose any realm to rule.", paper, 0, 0, 181);
-        button(
-            {r, 434, 181, 32}, "Choose country", [this] { panel = Panel::Census; },
-            "Select a country before your first order");
-        button(
-            {r, 474, 181, 31}, "Draw borders", [this] { openBorders(); },
-            "Set founding borders and centres   [Ctrl+B]");
-    } else if (!s.chronicle.empty()) {
-        realmBox({rx, 369, 211, 103});
-        ui.text(Small, {r, 392}, "RECENT NEWS", gold, 0, 1.2);
-        for (int i = 0; i < std::min(2, int(s.chronicle.size())); ++i) {
-            auto line = s.chronicle[s.chronicle.size() - 1 - i].text;
-            if (ui.width(Body, line) > 180) {
-                if (Box{r, 408 + 25.f * i, 181, 24}.has(mouse))
-                    hint = line;
-                while (!line.empty() && ui.width(Body, line) > 164)
-                    line.pop_back();
-                line += "...";
+            {r, 287, 181, 33}, "Home capital", [this] { place(sim->planet.countries[0].capital); },
+            "Go home   [Home]");
+        ui.text(Small, {r + 90, 337},
+                format("Schools {}  /  Markets {}  /  Roads {}", s.progress[0], s.progress[1], s.progress[2]),
+                gold, .5f, 0, 180);
+        if (ended) {
+            realmBox({rx, 369, 211, 111});
+            ui.text(Small, {r, 391}, "FINAL STANDINGS", gold, 0, 1.2);
+            ui.text(Label, {r, 417},
+                    s.stats[0].rank == 1 ? "Victory"
+                                         : format("Rank {} / {}", s.stats[0].rank, s.stats.size()),
+                    paper);
+            button(
+                {r, 434, 181, 32}, "See results",
+                [this] {
+                    countryPage = 0;
+                    panel = Panel::Census;
+                },
+                {}, true);
+        } else if (news.remaining > 0) {
+            realmBox({rx, 369, 211, 111});
+            ui.text(Small, {r, 391}, format("DECISION   /   {} MO LEFT", news.remaining), gold, 0, 1.1, 181);
+            ui.text(Bold, {r, 416}, news.title, paper, 0, 0, 181);
+            button(
+                {r, 434, 181, 32}, "Read dispatch", [this] { desk = 7; },
+                "Choose a response before the deadline", true);
+        } else if (s.canChoose() && !councilRoom()) {
+            realmBox({rx, 369, 211, 149});
+            ui.text(Small, {r, 392}, "BEFORE YOU BEGIN", gold, 0, 1.1f);
+            ui.text(Body, {r, 417}, "Choose any realm to rule.", paper, 0, 0, 181);
+            button(
+                {r, 434, 181, 32}, "Choose country", [this] { panel = Panel::Census; },
+                "Select a country before your first order");
+            button(
+                {r, 474, 181, 31}, "Draw borders", [this] { openBorders(); },
+                "Set founding borders and centres   [Ctrl+B]");
+        } else if (!s.chronicle.empty()) {
+            realmBox({rx, 369, 211, 103});
+            ui.text(Small, {r, 392}, "RECENT NEWS", gold, 0, 1.2);
+            for (int i = 0; i < std::min(2, int(s.chronicle.size())); ++i) {
+                auto line = s.chronicle[s.chronicle.size() - 1 - i].text;
+                if (ui.width(Body, line) > 180) {
+                    if (Box{r, 408 + 25.f * i, 181, 24}.has(mouse))
+                        hint = line;
+                    while (!line.empty() && ui.width(Body, line) > 164)
+                        line.pop_back();
+                    line += "...";
+                }
+                ui.text(Body, {r, 420 + 25.f * i}, line, i ? dim : paper);
             }
-            ui.text(Body, {r, 420 + 25.f * i}, line, i ? dim : paper);
+            registerBox({rx, 369, 211, 103}, [this] { desk = 7; });
         }
-        registerBox({rx, 369, 211, 103}, [this] { desk = 7; });
     }
     if (desk < 0 || desk >= int(std::size(tabs)))
         return;

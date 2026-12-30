@@ -2,6 +2,7 @@
 #include "render/gpu.hpp"
 #include "sandbox.hpp"
 #include "editor.hpp"
+#include "world_tiles.hpp"
 #include "net/online.hpp"
 #include <functional>
 #include <string>
@@ -27,6 +28,7 @@ class App {
     Geography map;
     Ink ui;
     Gpu gpu;
+    WorldTiles tiles;
     Camera cam;
     Mode mode = Mode::Title;
     Panel panel = Panel::None;
@@ -40,7 +42,13 @@ class App {
     void checkpoint();
     bool pointing = false;
     vec2 mouse{-100, -100};
-    std::optional<vec2> wheelAnchor;
+    std::optional<vec2> wheelAnchor, surveyPin;
+    void surveyUI();
+    int vectors = 1;
+    bool migrations = true;
+    void mapArrows();
+    vec2 surveyed() const;
+    void focusSurvey(vec2 ll, float distance);
     void gridMode();
     std::string notice, hint;
     std::vector<Hotspot> spots;
@@ -153,5 +161,6 @@ class App {
     void joinFile(const net::Path& path);
     bool network();
     bool online() const { return bool(client); }
+    bool streaming() const { return (!sim || (sim->earth && !editor)) && gpu.streaming(); }
 };
 } // namespace globe

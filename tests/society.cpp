@@ -42,12 +42,14 @@ void migration(Planet& p) {
     assert(s.states[0].grainPrice < s.states[1].grainPrice);
     assert(s.states[1].toolsPrice < s.states[0].toolsPrice);
     s.month(p);
-    assert(p.migrants == 0);
+    assert(p.migrants == 0 && s.movement.empty());
     s.states[0].laws[2] = true;
     s.month(p, -1, 1);
-    assert(p.migrants == 0);
+    assert(p.migrants == 0 && s.movement.empty());
     s.month(p);
     assert(p.migrants > 0 && p.cells[0].knowledge == 1);
+    assert(s.movement.size() == 1 && s.movement.front().international && s.movement.front().from == 1 &&
+           s.movement.front().to == 0 && s.movement.front().count == p.migrants);
     assert(s.states[0].arrivals == s.states[1].departures && s.states[0].arrivals == p.migrants);
     assert(p.cells[0].population + p.cells[1].population == 1200);
     assert(p.countries[0].population == p.cells[0].population);
@@ -58,7 +60,7 @@ void migration(Planet& p) {
     p.cells[1].owner = 0;
     p.totals();
     s.month(p);
-    assert(p.migrants > 0 && !s.states[0].arrivals);
+    assert(p.migrants > 0 && !s.states[0].arrivals && !s.movement.front().international);
     assert(p.countries[0].population == 1200);
 }
 void policy(Planet& p) {
@@ -131,6 +133,13 @@ int main() {
         second.month(copy);
         assert(first == second && copy.cells == p.cells && copy.countries == p.countries);
         census(first);
+        int total = 0;
+        for (auto trip : first.movement) {
+            assert(trip.from != trip.to && trip.count > 0 && p.cells[trip.from].settled &&
+                   p.cells[trip.to].settled);
+            total += trip.count;
+        }
+        assert(total == p.migrants);
         int delta = 0;
         for (auto& s : first.states)
             delta += s.arrivals - s.departures;

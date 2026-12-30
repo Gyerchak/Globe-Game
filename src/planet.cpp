@@ -92,8 +92,12 @@ Planet::Planet(U value, int level, std::span<const std::uint8_t> heights, int pl
     if (level < 0 || level > 255 || (!heights.empty() && heights.size() != size))
         throw std::invalid_argument("Expected sea level 0..255 and a 512 x 256 terrain grid");
     terrain(heights);
-    drain();
-    environment();
+    {
+        // After initialization only moisture, mean temperature and altitude drive weather.
+        std::vector<int> coastDistance(size, w);
+        drain(coastDistance);
+        environment(coastDistance);
+    }
     provinces();
     found(grand);
     weather();
@@ -149,18 +153,17 @@ void Planet::terrain(std::span<const std::uint8_t> heights) {
             c.biome = Biome::Grassland;
     }
 }
-void Planet::drain() {
+void Planet::drain(std::span<int> coastDistance) {
     // Priority flood from the sea. Each cell drains into an earlier cell,
     // even on flat ground or in a closed basin. Bucket keys are byte heights.
     std::array<std::vector<int>, 256> buckets;
     std::vector<int> order, coast, flow(size);
     for (int i = 0; i < size; ++i) {
-        climate[i].coast = w;
         if (cells[i].land())
             continue;
         adjacent(i, [&](int j) {
-            if (cells[j].land() && climate[i].coast) {
-                climate[i].coast = 0;
+            if (cells[j].land() && coastDistance[i]) {
+                coastDistance[i] = 0;
                 buckets[seaLevel].push_back(i);
                 coast.push_back(i);
             }
@@ -172,8 +175,8 @@ void Planet::drain() {
     for (std::size_t k = 0; k < coast.size(); ++k) {
         int i = coast[k];
         adjacent(i, [&](int j) {
-            if (climate[j].coast == w) {
-                climate[j].coast = climate[i].coast + 1;
+            if (coastDistance[j] == w) {
+                coastDistance[j] = coastDistance[i] + 1;
                 coast.push_back(j);
             }
         });
@@ -191,7 +194,7 @@ void Planet::drain() {
                 if (!c.land() || c.downstream >= 0)
                     return;
                 c.downstream = i;
-                buckets[std::max(level, c.elevation)].push_back(j);
+                buckets[std::max<int>(level, c.elevation)].push_back(j);
             });
         }
     }
@@ -206,7 +209,7 @@ void Planet::drain() {
         }
     }
 }
-void Planet::environment() {
+void Planet::environment(std::span<const int> coastDistance) {
     for (int i = 0; i < size; ++i) {
         auto& c = cells[i];
         auto& air = climate[i];
@@ -225,7 +228,7 @@ void Planet::environment() {
                 c.currentY = 0;
             air.moisture = 82;
             air.mean = 28 - band * band / 220 + c.currentY * north;
-            c.resource = air.coast < 8 ? Resource::Fish : Resource::None;
+            c.resource = coastDistance[i] < 8 ? Resource::Fish : Resource::None;
             continue;
         }
         // Elevation codes in the imported atlas are unitless.
@@ -233,9 +236,9 @@ void Planet::environment() {
         int upwind = cells[index(x - east * 4, y)].elevation;
         int shadow = std::max(0, upwind - c.elevation);
         int aridity = std::max(0, 34 - std::abs(band - 27) * 3);
-        air.moisture = percent(73 + noise(seed + 500, x, y, 16) / 5 - std::min(42, air.coast) - aridity -
-                               shadow / 2 + (c.river ? 20 : 0));
-        if (air.coast == w)
+        air.moisture = percent(73 + noise(seed + 500, x, y, 16) / 5 - std::min(42, coastDistance[i]) -
+                               aridity - shadow / 2 + (c.river ? 20 : 0));
+        if (coastDistance[i] == w)
             air.moisture = 0;
         air.mean = 30 - band * band / 130 - altitude / 4;
         int warmth = percent(100 - std::abs(air.mean - 18) * 3);
@@ -257,7 +260,7 @@ void Planet::environment() {
         U ore = mix(seed + U(i)) % 100;
         if (ore < U(altitude / 5))
             c.resource = ore % 3 ? Resource::Iron : Resource::Copper;
-        else if (air.coast == 1)
+        else if (coastDistance[i] == 1)
             c.resource = Resource::Fish;
         else if (c.forest > 45)
             c.resource = Resource::Timber;
@@ -265,7 +268,7 @@ void Planet::environment() {
             c.resource = Resource::Grain;
         else if (c.biome == Biome::Desert && ore < 40)
             c.resource = Resource::Salt;
-        int carrying = c.soil + (c.river ? 25 : 0) + (air.coast == 1 ? 12 : 0);
+        int carrying = c.soil + (c.river ? 25 : 0) + (coastDistance[i] == 1 ? 12 : 0);
         if (carrying > 35 && warmth > 10) {
             c.population = (carrying - 35) * (1 + int(mix(U(i) ^ seed) % 4));
             c.knowledge = 2 + carrying / 15;

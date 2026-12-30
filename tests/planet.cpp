@@ -2,6 +2,7 @@
 #include "sandbox.hpp"
 #include "world_map.hpp"
 #include <fstream>
+#include <initializer_list>
 #include <algorithm>
 #include <chrono>
 #include <iostream>
@@ -24,14 +25,15 @@ void validate(const Planet& planet) {
     std::uint64_t digest = 0;
     for (int i = 0; i < Planet::size; ++i) {
         auto& c = planet.cells[i];
-        require(c.elevation >= 0 && c.elevation <= 255 && c.land() == (c.elevation > planet.seaLevel),
+        int elevation = c.elevation;
+        require(elevation >= 0 && elevation <= 255 && c.land() == (elevation > planet.seaLevel),
                 "Height or coast");
         require(c.owner >= -1 && c.owner < int(population.size()), "Invalid country");
         require(c.region >= 0 && c.region < int(planet.centers.size()), "Invalid province");
         auto& center = planet.cells.at(planet.centers.at(c.region));
         require(center.region == c.region && center.land() == c.land() && center.owner == c.owner,
                 "Province crossed a coast or national border");
-        for (int n : {c.soil, c.river, c.forest, c.knowledge, c.cloud, c.rain})
+        for (int n : std::initializer_list<int>{c.soil, c.river, c.forest, c.knowledge, c.cloud, c.rain})
             require(n >= 0 && n <= 100, "Invalid percentage");
         require(c.population >= 0, "Negative population");
         if (c.owner >= 0)
@@ -48,8 +50,8 @@ void validate(const Planet& planet) {
                 j = planet.cells[j].downstream;
             }
         }
-        for (int n :
-             {c.elevation, c.temperature, c.pressure, c.population, c.knowledge, c.river, c.owner, c.region})
+        for (int n : std::initializer_list<int>{c.elevation, c.temperature, c.pressure, c.population,
+                                                c.knowledge, c.river, c.owner, c.region})
             digest = digest * 31 + std::uint32_t(n);
     }
     for (int p = 0; p < int(population.size()); ++p) {

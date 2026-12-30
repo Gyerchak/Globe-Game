@@ -5,11 +5,6 @@
 #include <fstream>
 #include <cstring>
 #include <bit>
-#ifndef _WIN32
-#include <fcntl.h>
-#include <unistd.h>
-#include <cerrno>
-#endif
 #include <chrono>
 namespace globe {
 namespace {
@@ -30,7 +25,6 @@ constexpr auto driver = "vulkan";
 constexpr auto extension = ".spv";
 constexpr auto entrypoint = "main";
 #endif
-constexpr char detailPath[] = "assets/earth/detail.bin";
 constexpr char cacheError[] = "Cannot read .data/earth.map. Rebuild with make -B.";
 } // namespace
 Geography::Geography(const Game& game) : Geography() {
@@ -181,9 +175,9 @@ Gpu::Gpu(SDL_Window* w, Ink& ui, Geography& map, bool debug) : window(w) {
     upload(glyphs, ui.atlas.data(), ui.side, ui.side, 1);
     ui.atlas.clear();
     ui.atlas.shrink_to_fit();
-    std::error_code ec;
-    fullDetail = std::filesystem::file_size(detailPath, ec) == 32768ULL * 32768;
-    detail = texture(SDL_GPU_TEXTUREFORMAT_R8_UNORM, tileSide, tileSide);
+    fullDetail = heights.available();
+    int extent = fullDetail ? tileSide : 1;
+    detail = texture(SDL_GPU_TEXTUREFORMAT_R8_UNORM, extent, extent);
 }
 // Stream the atlas straight into two alternating staging buffers. Never
 // cycle the destination image here: all stripes belong to one mip level.
@@ -228,55 +222,20 @@ void Gpu::uploadEarth(std::istream& input) {
         SDL_ReleaseGPUTransferBuffer(dev, slot.buf);
     }
 }
-// Read the visible stripe of each row. On POSIX, pread avoids an extra
-// seek and buffered read-ahead on this sparse, 32 KiB-stride access.
-namespace {
-bool readPatch(int x, int y, uint8_t* dst) {
-    constexpr int side = 32768;
-#ifdef _WIN32
-    std::ifstream file(detailPath, std::ios::binary);
-    auto readBytes = [&](std::streamoff at, int size) {
-        if (size && !file.seekg(at).read(reinterpret_cast<char*>(dst), size))
-            return false;
-        dst += size;
-        return true;
-    };
-#else
-    int file = open(detailPath, O_RDONLY | O_CLOEXEC);
-    if (file < 0)
-        return false;
-    auto readBytes = [&](off_t at, int size) {
-        while (size > 0) {
-            auto n = pread(file, dst, size, at);
-            if (n < 0 && errno == EINTR)
-                continue;
-            if (n <= 0)
-                return false;
-            dst += n;
-            at += n;
-            size -= n;
-        }
-        return true;
-    };
-#endif
-    int left = (x - tileSide / 2 + side) % side;
-    int first = std::min(tileSide, side - left);
-    bool ok = true;
-    for (int row = 0; ok && row < tileSide; ++row) {
-        auto at = side * std::clamp(y - tileSide / 2 + row, 0, side - 1);
-        ok = readBytes(at + left, first) && readBytes(at, tileSide - first);
-    }
-#ifndef _WIN32
-    close(file);
-#endif
-    return ok;
-}
-} // namespace
+// Decode the active high-resolution window off the render thread.
 bool Gpu::updateDetail(Scene& scene, const Camera& cam) {
     using namespace std::chrono_literals;
-    if (!fullDetail)
+    if (!fullDetail || (cam.altitude > .24f && !pending.valid()))
         return false;
-    auto uv = vec2(cam.lon / 360 + .5f, .5f - cam.lat / 180) * 32768.f;
+    // Pan shifts the optical centre away from the screen centre. Stream the
+    // terrain the player can see even when the camera axis is off screen.
+    vec2 focus{cam.lon, cam.lat};
+    if (cam.altitude <= .24f) {
+        auto aim = cam.pick(vec2(scene.screen) * .5f - (vec2(scene.lens) - cam.center));
+        if (aim)
+            focus = coords(*aim);
+    }
+    auto uv = vec2(focus.x / 360 + .5f, .5f - focus.y / 180) * 32768.f;
     auto outside = [uv](vec2 center) {
         return center.x < 0 || std::abs(std::remainder(uv.x - center.x, 32768.f)) > 320 ||
                std::abs(uv.y - center.y) > 320;
@@ -304,7 +263,8 @@ bool Gpu::updateDetail(Scene& scene, const Camera& cam) {
             }
             auto dst = static_cast<uint8_t*>(check(SDL_MapGPUTransferBuffer(dev, surveyTransfer, true)));
             requested = glm::floor(uv);
-            pending = std::async(std::launch::async, readPatch, int(requested.x), int(requested.y), dst);
+            pending = std::async(std::launch::async, &Detail::readPatch, &heights, int(requested.x),
+                                 int(requested.y), tileSide, dst);
         }
         if (patch.x >= 0)
             scene.detail = {patch, tileSide, 1};
@@ -312,13 +272,48 @@ bool Gpu::updateDetail(Scene& scene, const Camera& cam) {
     return uploadPatch;
 }
 void Gpu::putMap(const std::vector<uint8_t>& pixels) {
+    constexpr MapRect all{0, 0, Planet::w, Planet::h};
+    putMap(pixels, {&all, 1});
+}
+void Gpu::putMap(const std::vector<uint8_t>& pixels, std::span<const MapRect> patches) {
+    if (patches.empty())
+        return;
     if (pixels.size() != Planet::size * 4)
         throw std::runtime_error("Invalid map size");
+    Uint32 bytes = 0;
+    for (auto r : patches) {
+        if (r.x < 0 || r.y < 0 || r.w < 1 || r.h < 1 || r.w > Planet::w - r.x || r.h > Planet::h - r.y ||
+            (bytes += Uint32(r.w * r.h * 4)) > pixels.size())
+            throw std::runtime_error("Invalid upload rectangle");
+    }
     if (!simulation)
         simulation = texture(SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, Planet::w, Planet::h);
-    upload(simulation, pixels.data(), Planet::w, Planet::h, 4);
+    if (!mapTransfer) {
+        SDL_GPUTransferBufferCreateInfo t{SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, Planet::size * 4, 0};
+        mapTransfer = check(SDL_CreateGPUTransferBuffer(dev, &t));
+    }
+    auto dst = static_cast<uint8_t*>(check(SDL_MapGPUTransferBuffer(dev, mapTransfer, true)));
+    for (auto r : patches) {
+        for (int y = 0; y < r.h; ++y) {
+            std::memcpy(dst, pixels.data() + 4 * ((r.y + y) * Planet::w + r.x), r.w * 4);
+            dst += r.w * 4;
+        }
+    }
+    SDL_UnmapGPUTransferBuffer(dev, mapTransfer);
+    mapCopies.assign(patches.begin(), patches.end());
     previous.screen.x = -1;
     reusable = false;
+}
+void Gpu::uploadMap(SDL_GPUCopyPass* pass) {
+    Uint32 offset = 0;
+    for (auto r : mapCopies) {
+        SDL_GPUTextureTransferInfo source{mapTransfer, offset, Uint32(r.w), Uint32(r.h)};
+        SDL_GPUTextureRegion dest{simulation, 0, 0, Uint32(r.x), Uint32(r.y), 0, Uint32(r.w), Uint32(r.h), 1};
+        // Cycle the transfer buffer only. Other regions of the texture are still valid.
+        SDL_UploadToGPUTexture(pass, &source, &dest, false);
+        offset += r.w * r.h * 4;
+    }
+    mapCopies.clear();
 }
 void Gpu::sync(bool enable) {
     auto mode = SDL_GPU_PRESENTMODE_VSYNC;
@@ -337,11 +332,17 @@ void Gpu::draw(Scene scene, const Camera& cam, const Ink& ui, const std::string&
     Uint32 w, h;
     check(SDL_WaitAndAcquireGPUSwapchainTexture(cmd, window, &swap, &w, &h));
     if (!swap) {
+        // Keep the CPU residency mask and texture in sync across minimization.
+        if (!mapCopies.empty()) {
+            auto copy = check(SDL_BeginGPUCopyPass(cmd));
+            uploadMap(copy);
+            SDL_EndGPUCopyPass(copy);
+        }
         check(SDL_SubmitGPUCommandBuffer(cmd));
         return;
     }
     ++submitted;
-    bool uploadPatch = scene.display.x != 3 && updateDetail(scene, cam);
+    bool uploadPatch = (scene.display.x != 3 || scene.display.w >= 8) && updateDetail(scene, cam);
     scene.screen.z = w;
     scene.screen.w = h;
     auto size = Uint32(ui.vertices.size() * sizeof(Vertex));
@@ -360,8 +361,10 @@ void Gpu::draw(Scene scene, const Camera& cam, const Ink& ui, const std::string&
         std::memcpy(check(SDL_MapGPUTransferBuffer(dev, transfer, true)), ui.vertices.data(), size);
         SDL_UnmapGPUTransferBuffer(dev, transfer);
     }
-    if (size || uploadPatch) {
-        auto copy = SDL_BeginGPUCopyPass(cmd);
+    if (size || uploadPatch || !mapCopies.empty()) {
+        auto copy = check(SDL_BeginGPUCopyPass(cmd));
+        if (!mapCopies.empty())
+            uploadMap(copy);
         if (size) {
             SDL_GPUTransferBufferLocation src{transfer, 0};
             SDL_GPUBufferRegion region{vbo, 0, size};
@@ -471,6 +474,8 @@ Gpu::~Gpu() {
         pending.wait();
         SDL_UnmapGPUTransferBuffer(dev, surveyTransfer);
     }
+    if (mapTransfer)
+        SDL_ReleaseGPUTransferBuffer(dev, mapTransfer);
     if (surveyTransfer)
         SDL_ReleaseGPUTransferBuffer(dev, surveyTransfer);
     if (capacity) {

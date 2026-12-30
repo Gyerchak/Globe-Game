@@ -116,18 +116,26 @@ Tone society(const Cell& c) {
 } // namespace
 
 void paintWorld(const Planet& world, int layer, std::span<std::uint8_t> rgba, int selected) {
+    paintRect(world, layer, rgba, selected, {0, 0, Planet::w, Planet::h});
+}
+std::uint64_t paintRect(const Planet& world, int layer, std::span<std::uint8_t> rgba, int selected,
+                        MapRect rect) {
     constexpr int w = Planet::w, h = Planet::h, count = w * h;
     if (world.cells.size() != count || rgba.size() < 4 * count)
         throw std::invalid_argument("World texture requires a complete 512 x 256 RGBA grid");
+    if (rect.x < 0 || rect.y < 0 || rect.w < 1 || rect.h < 1 || rect.w > w - rect.x || rect.h > h - rect.y)
+        throw std::invalid_argument("Invalid map bounds");
+    std::uint64_t regions = 0;
     auto cells = world.cells.data();
     int focus = selected >= 0 && selected < count ? cells[selected].region : -1;
-    for (int y = 0; y < h; ++y) {
+    for (int y = rect.y; y < rect.y + rect.h; ++y) {
         // Odd rows sit half a hex east. Use the same six neighbors as the simulation,
         // wrapping longitude only. Latitude edges reuse their own height.
         int row = y * w, up = std::max(0, y - 1) * w, down = std::min(h - 1, y + 1) * w;
-        for (int x = 0; x < w; ++x) {
+        for (int x = rect.x; x < rect.x + rect.w; ++x) {
             int i = row + x;
             const auto& c = cells[i];
+            regions |= 1ULL << (c.region & 63);
             int west = (x + w - 1) % w, east = (x + 1) % w;
             int a = (y & 1) ? x : west, b = (y & 1) ? east : x;
             int neighbors[]{row + west, row + east, up + a, up + b, down + a, down + b};
@@ -193,5 +201,6 @@ void paintWorld(const Planet& world, int layer, std::span<std::uint8_t> rgba, in
                            : (c.land() ? 255 : 0);
         }
     }
+    return regions;
 }
 } // namespace globe

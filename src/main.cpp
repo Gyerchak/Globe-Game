@@ -13,6 +13,53 @@
 namespace globe {
 using Clock = std::chrono::steady_clock;
 void App::sample(string_view view) {
+    if (view == "winds" || view == "currents" || view == "migration" || view == "watershed") {
+        useEarth = true;
+        createWorld();
+        if (!sim)
+            throw std::runtime_error("Map overlay unavailable");
+        desk = -1;
+        if (view == "migration") {
+            sim->select(sim->planet.countries[1].capital);
+            sim->command(Strategy::Command::Pact);
+            place(sim->planet.countries[0].capital);
+            sim->step(Planet::month * 18);
+            sim->layer = 4;
+            cam.altitude = cam.target = .74f;
+        } else if (view == "watershed") {
+            sim->layer = 0;
+            grid = 2;
+            cam.altitude = cam.target = .37f;
+        } else {
+            world();
+            cam.altitude = cam.target = 2.19f;
+            sim->layer = 2;
+            vectors = view == "winds" ? 1 : 2;
+        }
+        noticeUntil = 0;
+        return;
+    }
+    if (view == "far" || view == "continent" || view == "surface" || view == "date-line" ||
+        view == "generated-survey") {
+        if (view == "far" || view == "continent") {
+            atlas();
+            cam.lon = 18;
+            cam.lat = 13;
+            cam.altitude = cam.target = view == "far" ? 28.f : 2.7f;
+        } else {
+            useEarth = view != "generated-survey";
+            createWorld();
+            if (!sim)
+                throw std::runtime_error("Survey world unavailable");
+            desk = -1;
+            grid = 2;
+            if (useEarth)
+                selectCell(view == "date-line" ? vec2(180.f, -16.f) : vec2(14.75f, 46.30f), true);
+            cam.altitude = cam.target = useEarth ? .032f : .58f;
+        }
+        noticeUntil = 0;
+        return;
+    }
     if (view == "borders" || view == "centres") {
         useEarth = true;
         openingYear = 1444;
@@ -322,6 +369,54 @@ void App::smoke() {
     frame(.016f);
     home();
     gpu.wait();
+    sample("winds");
+    frame(.016f);
+    press(width * .5f + 193, height - 100);
+    require(vectors == 2, "current overlay");
+    press(width * .5f - 12, height - 100);
+    require(vectors == 0, "weather only");
+    home();
+    sample("migration");
+    frame(.016f);
+    require(!sim->society.movement.empty() && migrations, "population movement overlay");
+    press(width * .5f + 150, height - 100);
+    require(!migrations, "toggle migration");
+    home();
+    sample("watershed");
+    frame(.016f);
+    int river = -1;
+    for (int id = 0; id < Planet::size; ++id)
+        if (sim->planet.cells[id].land() && sim->planet.cells[id].river &&
+            sim->planet.cells[id].downstream >= 0) {
+            river = id;
+            break;
+        }
+    require(river >= 0, "river basin");
+    place(river);
+    frame(.016f);
+    int next = sim->planet.cells[river].downstream;
+    press(width - 112, 586);
+    require(sim->selected == next, "drainage navigation");
+    home();
+    sample("surface");
+    frame(.016f);
+    auto startPin = surveyed();
+    require(grid == 2 && Hex::at(startPin).id() == Hex::at({14.75f, 46.30f}).id(), "earth survey pin");
+    auto newPin = cam.pick(cam.center + vec2(-60, 26));
+    require(newPin.has_value(), "survey pick");
+    press(cam.center.x - 60, cam.center.y + 26);
+    require(glm::distance(surveyed(), coords(*newPin)) < .001f && cellAt(surveyed()) == sim->selected,
+            "survey selection");
+    press(width - 168, 541);
+    require(cam.target == .76f, "regional scale");
+    press(width - 75, 541);
+    require(cam.target == .032f, "survey scale");
+    key(SDLK_L);
+    require(!grid, "survey close");
+    key(SDLK_L);
+    key(SDLK_L);
+    require(grid == 2, "survey cycle");
+    home();
     sample("realm");
     frame(.016f);
     press(width - 114, 490);
@@ -559,6 +654,11 @@ int main(int argc, char** argv) {
                 SDL_PumpEvents();
                 app.frame(.016f);
                 SDL_Delay(12);
+            }
+            auto deadline = SDL_GetTicks() + 5000;
+            while (app.streaming() && SDL_GetTicks() < deadline) {
+                SDL_Delay(1);
+                app.frame(0);
             }
             app.frame(0, shot);
             return 0;

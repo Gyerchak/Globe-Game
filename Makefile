@@ -48,6 +48,27 @@ validate: $(SHADERS)
 .obj/sim-tests: src/game/game.cpp src/game/tests.cpp src/game/game.hpp
 	@mkdir -p .obj
 	$(CXX) $(CPPFLAGS) -std=c++23 -O2 -Wall -Wextra src/game/game.cpp src/game/tests.cpp -o $@
+.obj/detail-tests: tests/detail.cpp src/detail.cpp src/detail.hpp
+	@mkdir -p $(@D)
+	$(CXX) -Isrc -std=c++23 -O3 -Wall -Wextra $(filter %.cpp,$^) -o $@
+.obj/detail-tool: import/detail.cpp src/detail.cpp src/detail.hpp
+	@mkdir -p $(@D)
+	$(CXX) -Isrc -std=c++23 -O3 -Wall -Wextra $(filter %.cpp,$^) -o $@
+.PHONY: detail-pack verify-detail
+detail-pack: assets/earth/detail.pack
+assets/earth/detail.pack: assets/earth/detail.bin | .obj/detail-tool
+	@set -e; temp="$@.$$$$.tmp"; .obj/detail-tool build "$<" "$$temp"; \
+	    .obj/detail-tool verify "$<" "$$temp"; mv -f "$$temp" "$@"
+verify-detail: .obj/detail-tool .obj/detail-tests
+	.obj/detail-tool verify assets/earth/detail.bin assets/earth/detail.pack
+	.obj/detail-tests assets/earth/detail.bin assets/earth/detail.pack
+.obj/tile-tests: tests/tiles.cpp src/world_tiles.cpp src/world_map.cpp src/world_tiles.hpp src/world_map.hpp src/planet.hpp src/map.hpp .obj/planet.o
+	@mkdir -p $(@D)
+	$(CXX) -Isrc $(CXXFLAGS) -UNDEBUG $(filter %.cpp %.o,$^) -o $@
+.obj/survey-tests: tests/survey.cpp src/map.hpp
+	@mkdir -p $(@D)
+	$(CXX) -Isrc -std=c++23 -O2 -Wall -Wextra tests/survey.cpp -o $@
+.obj/atmosphere-tests: src/atmosphere.hpp
 .obj/map-tests: tests/map.cpp src/map.hpp
 	@mkdir -p .obj
 	$(CXX) $(CPPFLAGS) -std=c++23 -O2 -Wall -Wextra tests/map.cpp -o $@
@@ -65,7 +86,7 @@ test-server: GlobeServer .obj/online-tests .obj/council-tests .obj/council-onlin
 	.obj/council-tests
 	.obj/online-tests .obj
 	sh tests/dedicated.sh
-WORLD_CHECKS := borders planet operations treasury academy dispatch realm dynasty society provinces strategy
+WORLD_CHECKS := atmosphere borders planet operations treasury academy dispatch realm dynasty society provinces strategy
 $(addprefix .obj/,$(addsuffix -tests,$(WORLD_CHECKS))): .obj/%-tests: tests/%.cpp $(WORLD_OBJS)
 	@mkdir -p $(@D)
 	$(CXX) -Isrc $(CXXFLAGS) -UNDEBUG $(filter %.cpp %.o,$^) -pthread -o $@
@@ -74,7 +95,11 @@ $(addprefix .obj/,$(addsuffix -tests,$(WORLD_CHECKS))): .obj/%-tests: tests/%.cp
 .obj/editor-tests: tests/editor.cpp src/editor.cpp src/editor.hpp .obj/planet.o
 	@mkdir -p $(@D)
 	$(CXX) -Isrc $(CXXFLAGS) -UNDEBUG $(filter %.cpp %.o,$^) -pthread -o $@
-test: validate .obj/borders-tests .obj/treasury-tests .obj/operations-tests .obj/academy-tests .obj/dispatch-tests .obj/realm-tests .obj/dynasty-tests .obj/society-tests .obj/provinces-tests .obj/sim-tests .obj/map-tests .obj/planet-tests .obj/editor-tests .obj/strategy-tests test-server
+test: validate .obj/survey-tests .obj/atmosphere-tests .obj/detail-tests .obj/tile-tests .obj/borders-tests .obj/treasury-tests .obj/operations-tests .obj/academy-tests .obj/dispatch-tests .obj/realm-tests .obj/dynasty-tests .obj/society-tests .obj/provinces-tests .obj/sim-tests .obj/map-tests .obj/planet-tests .obj/editor-tests .obj/strategy-tests test-server
+	.obj/survey-tests
+	.obj/atmosphere-tests
+	.obj/detail-tests
+	.obj/tile-tests
 	.obj/borders-tests
 	.obj/treasury-tests
 	.obj/operations-tests

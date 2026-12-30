@@ -9,11 +9,6 @@ namespace globe {
 using std::format;
 using std::string;
 namespace {
-vec3 position(int id) {
-    auto row = id / Planet::w;
-    return normal((id % Planet::w + .5f + .5f * (row & 1)) * 360 / Planet::w - 180,
-                  90 - (row + .5f) * 180 / Planet::h);
-}
 constexpr string_view advice[] = {"Recruit up to 24 people at your town",
                                   "Improve battle strength by 8 per training level",
                                   "Select a land destination. Roads speed movement.",
@@ -174,10 +169,10 @@ void App::strategyUI() {
     auto force = [&](const Strategy::Army& army, Color c) {
         if (!army.strength || army.cell < 0)
             return;
-        auto anchor = cam.project(position(army.cell));
+        auto anchor = cam.project(cellNormal(army.cell));
         auto prev = anchor;
         for (int cell : army.path) {
-            auto next = cam.project(position(cell));
+            auto next = cam.project(cellNormal(cell));
             if (next && prev) {
                 ui.line(*prev, *next, ink, 3);
                 ui.line(*prev, *next, c, 1.7);
@@ -199,7 +194,7 @@ void App::strategyUI() {
         const auto& unit = gameState.formation(i);
         force(unit, i == gameState.selectedForce ? sea : paper);
         if (unit.target >= 0 && !unit.assault && unit.cell >= 0) {
-            vec3 a = position(unit.cell), b = position(unit.target);
+            vec3 a = cellNormal(unit.cell), b = cellNormal(unit.target);
             for (int j = 0; j < 40; j += 2) {
                 auto from = cam.project(glm::normalize(glm::mix(a, b, float(j) / 40)));
                 auto to = cam.project(glm::normalize(glm::mix(a, b, float(j + 1) / 40)));

@@ -88,11 +88,7 @@ void App::reverseBorder(bool redo) {
 }
 void App::borderUI() {
     auto& p = sim->planet;
-    auto screen = [&](int i) {
-        int row = i / Planet::w;
-        return cam.project(normal((i % Planet::w + .5f + .5f * (row & 1)) * 360 / Planet::w - 180,
-                                  90 - (row + .5f) * 180 / Planet::h));
-    };
+    auto screen = [&](int i) { return cam.project(cellNormal(i)); };
     auto visible = [&](vec2 pt) { return pt.x > 0 && pt.x < width && pt.y > 68 && pt.y < height - 57; };
     if (cam.altitude < 1.6f || centerTool) {
         for (auto id : p.centers) {

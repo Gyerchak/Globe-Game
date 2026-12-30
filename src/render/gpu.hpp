@@ -1,6 +1,8 @@
 #pragma once
 #include "ink.hpp"
 #include "geography.hpp"
+#include "../world_map.hpp"
+#include "../detail.hpp"
 #include <iosfwd>
 #include <SDL3/SDL.h>
 #include <future>
@@ -29,7 +31,10 @@ class Gpu {
     SDL_GPUTransferBuffer* transfer{};
     SDL_GPUTextureFormat format{};
     Uint32 capacity = 0;
-    SDL_GPUTransferBuffer* surveyTransfer{};
+    SDL_GPUTransferBuffer *surveyTransfer{}, *mapTransfer{};
+    Detail heights{"assets/earth/detail.pack", "assets/earth/detail.bin"};
+    std::vector<MapRect> mapCopies;
+    void uploadMap(SDL_GPUCopyPass*);
     std::future<bool> pending;
     vec2 patch{-1, -1}, requested{};
     SDL_GPUGraphicsPipeline* pipeline(bool ui);
@@ -48,6 +53,7 @@ class Gpu {
     void sync(bool enable);
     void draw(Scene scene, const Camera& cam, const Ink& ui, const std::string& shot);
     void putMap(const std::vector<uint8_t>& pixels);
+    void putMap(const std::vector<uint8_t>& pixels, std::span<const MapRect> patches);
     void wait();
     int submitted = 0;
     bool streaming() const { return pending.valid(); }
