@@ -2,6 +2,7 @@
 #include "earth_cache.hpp"
 #include <array>
 #include <fstream>
+#include <mutex>
 #include <algorithm>
 #include <stdexcept>
 namespace globe {
@@ -195,6 +196,81 @@ void Sandbox::choose(int country) {
     measure();
     select(planet.countries[0].capital);
 }
+std::string Sandbox::paintProvince(int cellId, int owner) {
+    if (cellId < 0 || cellId >= Planet::size || !planet.cells[cellId].land())
+        return "Choose a land province";
+    if (owner < -1 || owner >= int(planet.countries.size()))
+        return "Choose a founding country or free land";
+    const Boundary edit{planet.centers[planet.cells[cellId].region], planet.emblem(owner)};
+    return redraw({&edit, 1}, false);
+}
+std::string Sandbox::setCenter(int cellId) {
+    if (cellId < 0 || cellId >= Planet::size)
+        return "Select a province centre";
+    const Boundary edit{cellId, planet.emblem(planet.cells[cellId].owner)};
+    return redraw({&edit, 1}, false);
+}
+std::string Sandbox::redraw(std::span<const Boundary> edits, bool restoring) {
+    if (!canEditBorders())
+        return "Pause before the first order to edit the map";
+    auto& p = planet;
+    // Validate the entire batch before touching any cells. A journal with many
+    // edits still performs one census and one update of the trade network.
+    std::vector<int> owners(p.centers.size(), -2);
+    bool transfer = false;
+    for (auto edit : edits) {
+        if (edit.center < 0 || edit.center >= Planet::size || edit.emblem < -1 ||
+            edit.emblem >= int(p.countries.size()))
+            return "Invalid province or founding country";
+        auto& cell = p.cells[edit.center];
+        int id = cell.region;
+        if (owners[id] != -2)
+            return "Duplicate founding province";
+        int owner = -1;
+        for (int i = 0; i < int(p.countries.size()); ++i) {
+            if (p.emblem(i) == edit.emblem)
+                owner = i;
+            if (p.cells[p.countries[i].capital].region == id)
+                return "Capital provinces are fixed";
+        }
+        if (p.emblem(owner) != edit.emblem || (owner >= 0 && !cell.land()))
+            return "Invalid founding owner";
+        if (owner == cell.owner && edit.center == p.centers[id])
+            return restoring ? "Unchanged founding province" : "";
+        owners[id] = owner;
+        transfer |= owner != cell.owner;
+    }
+    if (transfer) {
+        for (int town : towns)
+            if (owners[p.cells[town].region] == -1)
+                return "A town needs an owner";
+        for (const auto& route : p.routes)
+            if (owners[p.cells[route.from].region] == -1 || owners[p.cells[route.to].region] == -1)
+                return "A trade route needs owned endpoints";
+    }
+    for (auto edit : edits) {
+        const auto& cell = p.cells[edit.center];
+        int id = cell.region;
+        Boundary before{p.centers[id], p.emblem(cell.owner)};
+        auto& revision = founding.try_emplace(id, Revision{before, edit}).first->second;
+        revision.current = edit;
+        if (edit == revision.original)
+            founding.erase(id);
+        p.centers[id] = edit.center;
+    }
+    if (transfer) {
+        for (auto& cell : p.cells)
+            if (owners[cell.region] != -2)
+                cell.owner = owners[cell.region];
+        p.totals();
+        society.initialise(p);
+        provinces.initialise(p);
+        council();
+        measure();
+    }
+    dirty = changed = true;
+    return {};
+}
 void Sandbox::record(std::string text) {
     if (text.empty())
         return;
@@ -339,10 +415,15 @@ void Sandbox::update(float seconds) {
     step(planet.elapsedTicks(dt));
 }
 bool Sandbox::save(const std::filesystem::path& path) const {
+    // Separate snapshots can autosave to the same path concurrently.
+    static std::mutex writes;
+    const std::lock_guard lock(writes);
     auto tmp = path;
     tmp += ".tmp";
     std::ofstream out(tmp, std::ios::binary);
-    out << (grand() ? "GLOBE-WORLD-3 " : "GLOBE-WORLD-2 ")
+    out << (!founding.empty() ? "GLOBE-WORLD-4 "
+            : grand()         ? "GLOBE-WORLD-3 "
+                              : "GLOBE-WORLD-2 ")
         << (earth              ? 1
             : original.empty() ? 0
                                : 2)
@@ -351,9 +432,13 @@ bool Sandbox::save(const std::filesystem::path& path) const {
         << moves.size();
     if (grand())
         out << ' ' << opening << ' ' << crown;
+    if (!founding.empty())
+        out << ' ' << founding.size();
     out << '\n';
     if (!original.empty())
         out.write(reinterpret_cast<const char*>(original.data()), original.size());
+    for (const auto& [id, revision] : founding)
+        out << revision.current.center << ' ' << revision.current.emblem << '\n';
     for (auto m : moves)
         out << m.time << ' ' << m.id << ' ' << int(m.action) << '\n';
     out << "END\n";
@@ -373,14 +458,19 @@ std::unique_ptr<Sandbox> Sandbox::restore(const std::filesystem::path& path) {
     int level, cell, speed, mode, count, age, core, radius;
     if (!(in >> version >> kind >> seed >> level >> age >> core >> radius >> end >> cell >> speed >> mode >>
           count) ||
-        (version != "GLOBE-WORLD-1" && version != "GLOBE-WORLD-2" && version != "GLOBE-WORLD-3") ||
+        (version != "GLOBE-WORLD-1" && version != "GLOBE-WORLD-2" && version != "GLOBE-WORLD-3" &&
+         version != "GLOBE-WORLD-4") ||
         kind < 0 || kind > 2 || count < 0 || count > 32000 || cell < 0 || cell >= Planet::size || speed < 0 ||
         speed > 14 || mode < 0 || mode > 4)
         throw std::runtime_error("Invalid sandbox file");
     int openingYear = 0, seat = 0;
-    bool modern = version == "GLOBE-WORLD-3";
+    bool edited = version == "GLOBE-WORLD-4";
+    bool modern = edited || version == "GLOBE-WORLD-3";
     if (modern && (!(in >> openingYear >> seat) || openingYear == 0))
         throw std::runtime_error("Missing campaign settings");
+    int revisions = 0;
+    if (edited && (!(in >> revisions) || revisions <= 0 || revisions > Planet::size))
+        throw std::runtime_error("Invalid founding changes");
     std::vector<uint8_t> terrain;
     if (kind == 2) {
         terrain.resize(Planet::size);
@@ -395,6 +485,17 @@ std::unique_ptr<Sandbox> Sandbox::restore(const std::filesystem::path& path) {
     if (modern)
         next->choose(seat);
     auto& p = next->planet;
+    if (edited) {
+        if (revisions > int(p.centers.size()))
+            throw std::runtime_error("Too many founding changes");
+        std::vector<Boundary> edits(revisions);
+        for (auto& edit : edits)
+            if (!(in >> edit.center >> edit.emblem))
+                throw std::runtime_error("Incomplete founding changes");
+        auto error = next->redraw(edits, true);
+        if (!error.empty())
+            throw std::runtime_error(error);
+    }
     for (int i = 0; i < count; i++) {
         uint64_t t;
         int id, a;
@@ -405,7 +506,7 @@ std::unique_ptr<Sandbox> Sandbox::restore(const std::filesystem::path& path) {
         if (!next->issue(a, id).empty())
             throw std::runtime_error("World replay differs from saved game");
     }
-    if (!(in >> version) || version != "END")
+    if (!(in >> version) || version != "END" || (edited && !(in >> std::ws).eof()))
         throw std::runtime_error("Incomplete world save");
     next->step(end - p.ticks);
     next->measure();

@@ -72,6 +72,20 @@ class App {
     void createWorld(bool resume = false);
     void showSetup();
     std::unique_ptr<Editor> editor;
+    struct BoundaryEdit {
+        int cell, previous, next;
+        bool center;
+    };
+    std::unique_ptr<Sandbox> borderDraft;
+    std::vector<BoundaryEdit> edits;
+    size_t cursorEdit = 0;
+    int paintOwner = 0, lastPaint = -1, previousLayer = 1;
+    bool centerTool = false;
+    void openBorders();
+    void finishBorders(bool keep);
+    void borderUI();
+    void paintBorder(vec2 point);
+    void reverseBorder(bool redo);
     bool painting = false, brushDirty = false;
     void openEditor();
     void editorUI();

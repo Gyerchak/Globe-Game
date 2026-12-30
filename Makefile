@@ -65,16 +65,17 @@ test-server: GlobeServer .obj/online-tests .obj/council-tests .obj/council-onlin
 	.obj/council-tests
 	.obj/online-tests .obj
 	sh tests/dedicated.sh
-WORLD_CHECKS := planet operations treasury academy dispatch realm dynasty society provinces strategy
+WORLD_CHECKS := borders planet operations treasury academy dispatch realm dynasty society provinces strategy
 $(addprefix .obj/,$(addsuffix -tests,$(WORLD_CHECKS))): .obj/%-tests: tests/%.cpp $(WORLD_OBJS)
 	@mkdir -p $(@D)
-	$(CXX) -Isrc $(CXXFLAGS) -UNDEBUG $(filter %.cpp %.o,$^) -o $@
+	$(CXX) -Isrc $(CXXFLAGS) -UNDEBUG $(filter %.cpp %.o,$^) -pthread -o $@
 .obj/planet-tests: src/world_map.cpp src/world_map.hpp | .data/earth.map
 .obj/realm-tests: | .data/earth.map
 .obj/editor-tests: tests/editor.cpp src/editor.cpp src/editor.hpp .obj/planet.o
 	@mkdir -p $(@D)
-	$(CXX) -Isrc $(CXXFLAGS) -UNDEBUG $(filter %.cpp %.o,$^) -o $@
-test: validate .obj/treasury-tests .obj/operations-tests .obj/academy-tests .obj/dispatch-tests .obj/realm-tests .obj/dynasty-tests .obj/society-tests .obj/provinces-tests .obj/sim-tests .obj/map-tests .obj/planet-tests .obj/editor-tests .obj/strategy-tests test-server
+	$(CXX) -Isrc $(CXXFLAGS) -UNDEBUG $(filter %.cpp %.o,$^) -pthread -o $@
+test: validate .obj/borders-tests .obj/treasury-tests .obj/operations-tests .obj/academy-tests .obj/dispatch-tests .obj/realm-tests .obj/dynasty-tests .obj/society-tests .obj/provinces-tests .obj/sim-tests .obj/map-tests .obj/planet-tests .obj/editor-tests .obj/strategy-tests test-server
+	.obj/borders-tests
 	.obj/treasury-tests
 	.obj/operations-tests
 	.obj/academy-tests

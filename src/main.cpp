@@ -13,6 +13,15 @@
 namespace globe {
 using Clock = std::chrono::steady_clock;
 void App::sample(string_view view) {
+    if (view == "borders" || view == "centres") {
+        useEarth = true;
+        openingYear = 1444;
+        createWorld();
+        openBorders();
+        centerTool = view == "centres";
+        cam.altitude = cam.target = 1.38f;
+        return;
+    }
     constexpr std::array<string_view, 9> desks{"realm", "province", "politics", "family", "diplomacy",
                                                "corps", "academy",  "dispatch", "budget"};
     if (auto tab = std::find(desks.begin(), desks.end(), view); tab != desks.end()) {
@@ -314,6 +323,36 @@ void App::smoke() {
     home();
     gpu.wait();
     sample("realm");
+    frame(.016f);
+    press(width - 114, 490);
+    require(borderDraft && sim != offlineWorld.get(), "border preview");
+    int free = -1;
+    for (int id : sim->planet.centers) {
+        const auto& cell = sim->planet.cells[id];
+        if (cell.land() && cell.owner < 0 && id > Planet::w * 20 && id < (Planet::h - 20) * Planet::w) {
+            free = id;
+            break;
+        }
+    }
+    require(free >= 0, "available province");
+    place(free);
+    frame(.016f);
+    press(cam.center.x, cam.center.y);
+    require(sim->changedProvinces() == 1 && sim->planet.cells[free].owner == 0 &&
+                offlineWorld->planet.cells[free].owner < 0,
+            "paint preview");
+    press(width - 420, 30);
+    require(sim->changedProvinces() == 0 && sim->planet.cells[free].owner < 0, "border undo");
+    press(width - 323, 30);
+    require(sim->changedProvinces() == 1, "border redo");
+    key(SDLK_ESCAPE);
+    require(!borderDraft && sim == offlineWorld.get() && sim->planet.cells[free].owner < 0,
+            "discard founding edits");
+    openBorders();
+    frame(.016f);
+    press(cam.center.x, cam.center.y);
+    key(SDLK_RETURN);
+    require(!borderDraft && sim == offlineWorld.get() && sim->planet.cells[free].owner == 0, "apply draft");
     frame(.016f);
     press(width - 114, 445);
     require(panel == Panel::Census, "country selector");

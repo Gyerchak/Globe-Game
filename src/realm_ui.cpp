@@ -249,12 +249,15 @@ void App::realmUI() {
             {r, 434, 181, 32}, "Read dispatch", [this] { desk = 7; }, "Choose a response before the deadline",
             true);
     } else if (s.canChoose() && !councilRoom()) {
-        realmBox({rx, 369, 211, 111});
+        realmBox({rx, 369, 211, 149});
         ui.text(Small, {r, 392}, "BEFORE YOU BEGIN", gold, 0, 1.1f);
         ui.text(Body, {r, 417}, "Choose any realm to rule.", paper, 0, 0, 181);
         button(
             {r, 434, 181, 32}, "Choose country", [this] { panel = Panel::Census; },
             "Select a country before your first order");
+        button(
+            {r, 474, 181, 31}, "Draw borders", [this] { openBorders(); },
+            "Set founding borders and centres   [Ctrl+B]");
     } else if (!s.chronicle.empty()) {
         realmBox({rx, 369, 211, 103});
         ui.text(Small, {r, 392}, "RECENT NEWS", gold, 0, 1.2);

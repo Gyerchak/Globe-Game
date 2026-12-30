@@ -14,6 +14,10 @@ The [grand campaign](world.md) is the default starting point. The 0.6 council mo
 
 **Verification history.** The first pre-release corps implementation in `04e7106` treated unclaimed land as a partner when both identifiers were -1. It also rewarded every corps stacked on an occupied tile. Both cases were new to that revision. No prior release shipped them. [Operations tests](../tests/operations.cpp) cover unowned ground, allied supplies, occupation scoring, flank interception, annexation and other terms.
 
+## Founding map
+
+The founding editor covers lines 13 and 41 of the world plan. It assigns whole land provinces to a state or releases uninhabited holdings, and moves land and sea centres. Capital regions are protected. The [border tests](../tests/borders.cpp) cover country switching, census updates, limits on ownership, edited terrain and journal compatibility.
+
 ## Earlier milestones
 
 The [world sandbox](world.md) adds a separate simulation to the original Age of Sail game. It covers seeded terrain with age, core and radius controls, drainage and erosion, latitude-dependent land and sea provinces, editable capitals, climate, weather, biomes, goods, soil, forests, settlement, population, AI countries, roads, migration, trade and knowledge spread. It uses the prototype clock with ten-minute steps, thirty-day months and fifteen speed settings plus pause. These are simplified gameplay models. Earth uses resampled elevations and generated societies. The generated planets use modeled ocean depths.

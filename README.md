@@ -4,7 +4,7 @@
 
 ## Crowns & Countries
 
-Choose **Grand campaign** or press **Enter**. Begin in 1444, 1836 or 1936. Pick Earth, generate a planet or paint your own terrain. The countries and families are fictional. To switch sides, open **Countries**, visit a capital and choose **Rule here** before your first order or clock tick.
+Choose **Grand campaign** or press **Enter**. Begin in 1444, 1836 or 1936. Pick Earth, generate a planet or paint your own terrain. Use **Draw borders** to assign starting provinces and move their centres. The countries and families are fictional. To switch sides, open **Countries**, visit a capital and choose **Rule here** before your first order or clock tick.
 
 ![The court and the political map](docs/court.png)
 

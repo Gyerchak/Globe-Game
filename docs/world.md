@@ -20,6 +20,19 @@ Crossing 1836 or 1936 in play unlocks the new military choices. You still need t
 
 
 
+## Draw borders
+
+Select **Draw borders** during setup, or press **Ctrl+B** while the new solo campaign is paused before its first order. This also works immediately after building custom terrain.
+
+![Founding borders on Earth](founding.png)
+
+1. Select a country and paint whole land provinces with the left mouse button or one finger. Select **Unclaimed** to clear land that contains no town. Capitals stay with their realm. Existing towns, residents and routes transfer with their province.
+2. Select **Centres** and click a land or sea hex to move its province's diamond. Capital provinces keep the capital as their centre. During play the **Capital** order can move that seat.
+3. Use **Undo** and **Redo** or Ctrl+Z and Ctrl+Y to revise up to 256 individual changes. Rotate with a right drag or two fingers. Zoom with the wheel or pinch.
+4. **Cancel** or Escape discards the preview. **Apply map** or Enter adopts it and checkpoints the world. You can still change your ruling country before play begins. Changed provinces start integrated.
+
+Border edits persist in a version 4 journal. Starting a campaign without edits still uses the version 3 format. The editor cannot change a shared council world or an active campaign.
+
 ## First steps
 
 1. The game opens at Aster with the clock paused. To take a different throne, open **Countries**, visit a capital and click **Rule here** before issuing orders or starting the clock. The charter tracks three schools, five markets and six road links.

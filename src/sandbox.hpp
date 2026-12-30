@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <memory>
 #include <array>
+#include <map>
 
 namespace globe {
 struct Sandbox {
@@ -31,6 +32,10 @@ struct Sandbox {
     bool grand() const { return opening != 0; }
     bool canChoose() const { return grand() && planet.ticks == 0 && moves.empty(); }
     void choose(int country);
+    bool canEditBorders() const { return canChoose() && planet.speed == 15; }
+    int changedProvinces() const { return int(founding.size()); }
+    std::string paintProvince(int cellId, int owner);
+    std::string setCenter(int cellId);
     enum class Office : int {
         Society = 40,
         Court = 60,
@@ -81,5 +86,18 @@ struct Sandbox {
     std::string apply(Planet::Action action);
     void update(float seconds);
     void select(int cell);
+
+  private:
+    // Only the founding changes survive later capital moves and conquests.
+    // Owners are stored by emblem because choosing a crown swaps country slots.
+    struct Boundary {
+        int center, emblem;
+        bool operator==(const Boundary&) const = default;
+    };
+    struct Revision {
+        Boundary original, current;
+    };
+    std::map<int, Revision> founding;
+    std::string redraw(std::span<const Boundary> edits, bool restoring);
 };
 } // namespace globe

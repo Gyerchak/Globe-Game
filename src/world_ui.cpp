@@ -61,10 +61,12 @@ void App::createWorld(bool resume) {
     place(sim->selected);
 }
 void App::checkpoint() {
-    if (!quiet && !editor && offlineWorld && sim->changed)
+    if (!quiet && !editor && !borderDraft && offlineWorld && sim->changed)
         saveWorld(true);
 }
 void App::saveWorld(bool silent) {
+    if (borderDraft)
+        return;
     if (councilRoom())
         return message("The server saves the council after every order");
     if (!sim || quiet)
@@ -154,19 +156,27 @@ void App::worldDialog() {
     if (setup) {
         ui.text(Small, {l, y + 117}, "CHOOSE THE TERRAIN", gold, 0, 1.8);
         button(
-            {l, y + 140, 188, 44}, "Earth", [this] { useEarth = true; },
+            {l, y + 140, 109, 44}, "Earth", [this] { useEarth = true; },
             "Start from the recovered Earth elevation atlas", useEarth);
         button(
-            {l + 199, y + 140, 249, 44}, "Generate planet", [this] { useEarth = false; },
+            {l + 119, y + 140, 189, 44}, "Generate planet", [this] { useEarth = false; },
             "Shape a new planet with moving tectonic plates", !useEarth);
         button(
-            {l + 459, y + 140, 215, 44}, "Edit terrain",
+            {l + 318, y + 140, 163, 44}, "Edit terrain",
             [this] {
                 createWorld();
                 if (sim)
                     openEditor();
             },
             "Paint the selected world before founding countries");
+        button(
+            {l + 491, y + 140, 183, 44}, "Draw borders",
+            [this] {
+                createWorld();
+                if (sim)
+                    openBorders();
+            },
+            "Edit starting borders and province centres");
         ui.text(Body, {l, y + 215},
                 useEarth
                     ? "Earth relief with newly generated societies. The planet controls apply to new terrain."

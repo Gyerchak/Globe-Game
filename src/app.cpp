@@ -31,6 +31,8 @@ App::App(SDL_Window* w, bool debug, bool test, net::Path root)
     normalCursor = SDL_GetDefaultCursor();
 }
 App::~App() {
+    if (borderDraft)
+        finishBorders(false);
     if (offlineWorld && sim->changed && !quiet)
         saveWorld(true);
     if (!quiet)
@@ -100,6 +102,8 @@ void App::world() {
     wheelAnchor.reset();
 }
 void App::home() {
+    if (borderDraft)
+        finishBorders(false);
     if (offlineWorld && sim->changed && !quiet) {
         saveWorld();
         if (sim->changed) {
@@ -233,6 +237,21 @@ void App::key(SDL_Keycode k) {
             createWorld();
         return;
     }
+    if (borderDraft) {
+        if (k == SDLK_ESCAPE)
+            finishBorders(false);
+        else if (k == SDLK_RETURN)
+            finishBorders(true);
+        else if (k == SDLK_Z && (SDL_GetModState() & SDL_KMOD_CTRL))
+            reverseBorder(false);
+        else if (k == SDLK_Y && (SDL_GetModState() & SDL_KMOD_CTRL))
+            reverseBorder(true);
+        else if (k == SDLK_L)
+            grid = !grid;
+        else if (k == SDLK_R)
+            world();
+        return;
+    }
     if (editor) {
         if (k == SDLK_ESCAPE) {
             editor.reset();
@@ -259,6 +278,10 @@ void App::key(SDL_Keycode k) {
     if (sim) {
         if (k == SDLK_TAB) {
             panel = Panel::Census;
+            return;
+        }
+        if (k == SDLK_B && (SDL_GetModState() & SDL_KMOD_CTRL)) {
+            openBorders();
             return;
         }
         if (k == SDLK_E && (SDL_GetModState() & SDL_KMOD_CTRL)) {
@@ -397,6 +420,11 @@ void App::click(int count) {
         }
     if (panel != Panel::None || mode == Mode::Title)
         return;
+    if (borderDraft) {
+        lastPaint = -1;
+        paintBorder(mouse);
+        return;
+    }
     if (editor) {
         paintAt(mouse);
         return;
@@ -451,6 +479,8 @@ void App::touch(const SDL_TouchFingerEvent& e) {
     if (!f.down || f.id != e.fingerID)
         return;
     if (e.type != SDL_EVENT_FINGER_MOTION) {
+        if (borderDraft)
+            painting = false;
         if (editor && painting) {
             editor->end();
             painting = false;
@@ -475,8 +505,19 @@ void App::touch(const SDL_TouchFingerEvent& e) {
     if (!dragged || mode == Mode::Title || panel != Panel::None)
         return;
     mouse = {-100, -100};
-    if (editor && multiGesture && !b.down)
+    if ((editor || borderDraft) && multiGesture && !b.down)
         return;
+    if (borderDraft && !b.down && !centerTool &&
+        !std::ranges::any_of(spots, [&](auto& spot) { return spot.box.has(a.start); })) {
+        if (!painting) {
+            painting = true;
+            lastPaint = -1;
+            paintBorder(a.start);
+        }
+        mouse = p;
+        paintBorder(p);
+        return;
+    }
     if (editor && !b.down && !std::ranges::any_of(spots, [&](auto& spot) { return spot.box.has(a.start); })) {
         if (!painting) {
             editor->begin();
@@ -488,7 +529,7 @@ void App::touch(const SDL_TouchFingerEvent& e) {
         return;
     }
     if (b.down) {
-        if (editor)
+        if (editor || borderDraft)
             cam.rotate(vec2(-delta.x, delta.y) * .5f);
         float span = glm::distance(a.at, b.at);
         if (span > 8 && oldSpan > 8) {
@@ -515,6 +556,8 @@ void App::event(const SDL_Event& e) {
             key(e.key.key);
         break;
     case SDL_EVENT_WINDOW_MOUSE_LEAVE:
+        if (borderDraft)
+            painting = false;
         if (editor && painting) {
             editor->end();
             painting = false;
@@ -524,6 +567,9 @@ void App::event(const SDL_Event& e) {
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
         mouse = vec2(e.button.x, e.button.y) / scale - inset;
         if (e.button.button == SDL_BUTTON_LEFT) {
+            if (borderDraft)
+                painting = !centerTool && cam.pick(mouse) &&
+                           !std::ranges::any_of(spots, [&](auto& spot) { return spot.box.has(mouse); });
             if (editor && cam.pick(mouse) &&
                 !std::ranges::any_of(spots, [&](auto& spot) { return spot.box.has(mouse); })) {
                 editor->begin();
@@ -533,6 +579,8 @@ void App::event(const SDL_Event& e) {
         }
         break;
     case SDL_EVENT_MOUSE_BUTTON_UP:
+        if (borderDraft && e.button.button == SDL_BUTTON_LEFT)
+            painting = false;
         if (editor && painting && e.button.button == SDL_BUTTON_LEFT) {
             editor->end();
             painting = false;
@@ -542,6 +590,10 @@ void App::event(const SDL_Event& e) {
         mouse = vec2(e.motion.x, e.motion.y) / scale - inset;
         if (panel != Panel::None || mode == Mode::Title)
             break;
+        if (borderDraft && painting && (e.motion.state & SDL_BUTTON_LMASK)) {
+            paintBorder(mouse);
+            break;
+        }
         if (editor && painting && (e.motion.state & SDL_BUTTON_LMASK)) {
             paintAt(mouse);
             break;
@@ -599,7 +651,7 @@ void App::move(float dt) {
             cam.rotate(d * height);
         cam.roll += dt * speed * (keys[SDL_SCANCODE_Q] - keys[SDL_SCANCODE_E]);
         cam.pan = glm::clamp(cam.pan, vec2(-.43f), vec2(.43f));
-        if (!editor || !(SDL_GetModState() & SDL_KMOD_CTRL))
+        if ((!editor && !borderDraft) || !(SDL_GetModState() & SDL_KMOD_CTRL))
             cam.zoom((keys[SDL_SCANCODE_X] - keys[SDL_SCANCODE_Z]) * dt * speed * .84f);
     }
     // Preserve the geographic point under the wheel while a zoom settles.
@@ -679,7 +731,8 @@ void App::frame(float dt, const string& shot) {
     } else if (sim) {
         if (panel == Panel::None && offlineWorld)
             sim->update(dt);
-        if (offlineWorld && sim->changed && sim->planet.ticks && SDL_GetTicks() >= checkpointAfter)
+        if (offlineWorld && !borderDraft && sim->changed && sim->planet.ticks &&
+            SDL_GetTicks() >= checkpointAfter)
             checkpoint();
         if (sim->dirty) {
             paintWorld(sim->planet, sim->layer, sim->pixels, sim->selected);
@@ -718,7 +771,9 @@ void App::frame(float dt, const string& shot) {
     spots.clear();
     markers.clear();
     hint.clear();
-    if (editor)
+    if (borderDraft)
+        borderUI();
+    else if (editor)
         editorUI();
     else if (!hidden && sim)
         inspectWorld();
