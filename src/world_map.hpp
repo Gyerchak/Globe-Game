@@ -13,7 +13,7 @@ constexpr std::uint32_t countryTint(int owner) {
 }
 
 // Call when the displayed data, layer, or selected cell changes. Row zero faces north.
-// Layers: 0 terrain, 1 countries, 2 weather, 3 resources, 4 population and knowledge.
+// Layers: 0 terrain, 1 countries, 2 weather, 3 resources, 4 population and knowledge, 5 march supply.
 // Pass -1 for no selection. The destination needs at least four bytes per cell.
 struct MapRect {
     int x, y, w, h;

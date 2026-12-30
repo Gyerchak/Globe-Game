@@ -13,7 +13,7 @@ void main(){
     } else if(tex.y<0.) {
         vec2 p=floor(gl_FragCoord.xy);
         float noise=fract(52.982*fract(dot(p,vec2(.06711056,.00583715))))-.5;
-        float fibre=fract(sin(floor(p.y*.67)) * 4375.5)-.5;
+        float fibre=fract(floor(p.y*.67)*.618034)-.5;
         result=vec4(tint.rgb+noise*.025+fibre*.009,tint.a);
     } else {
         result=vec4(tint.rgb,tint.a*textureLod(atlas,tex,0.).r);

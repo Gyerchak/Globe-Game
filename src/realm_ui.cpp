@@ -91,7 +91,13 @@ void App::crest(vec2 pt, float r, int id) {
     } else
         ui.diamond(pt - vec2(0, r * .15f), r * .31f, ink);
 }
+void App::occlude(Box box) {
+    if (panelCount < int(opaquePanels.size()))
+        opaquePanels[panelCount++] = box;
+}
 void App::realmBox(Box box) {
+    if (box.w * box.h >= 36500)
+        occlude(box);
     registerBox(box);
     ui.frame(box, box.h > 60);
 }
@@ -128,7 +134,8 @@ void App::realmUI() {
             (cmd == Cmd::Execute || cmd == Cmd::Annex) && error.empty(), error.empty() && !ended);
     };
     // Top bar, calendar and the cabinet tabs leave the map interactive.
-    panelBox({0, 0, width, 62}, false);
+    registerBox({0, 0, width, 62});
+    occlude({0, 0, width, 62});
     ui.gradient({0, 0, width, 60}, rgb(0x243d48), rgb(0x0b121c), true);
     ui.rect({0, 59, width, 3}, deepGold);
     ui.rect({0, 59, width, 1}, gold);
@@ -455,7 +462,7 @@ void App::realmUI() {
                 float a = 3.14159265f * v / 100;
                 return vec2(-std::cos(a), -std::sin(a));
             };
-            auto d0 = axis(float(n) + .06f), d1 = axis(float(n) + .94f);
+            auto d0 = axis(float(n)), d1 = axis(float(n) + 1.f);
             float r0 = pop.cabinet[group] ? 36.f : 43.f;
             Color fill = pop.cabinet[group] ? bloc[group] : mixInk(bloc[group], ink, 115);
             ui.triangle(center + d0 * r0, center + d0 * 55.f, center + d1 * 55.f, fill);
@@ -463,6 +470,8 @@ void App::realmUI() {
         }
         ui.text(Legend, center - vec2(0, 14), format("{}%", majority), shell, .5f);
         ui.text(Small, center + vec2(0, 8), "IN OFFICE", dim, .5f, .85f);
+        if (Box{l, 194, 116, 75}.has(mouse))
+            hint = "Share of political clout held by your cabinet";
         auto metric = [&](float y, string_view label, string value) {
             ui.text(Small, {l + 128, y}, label, dim, 0, .2f, 98);
             ui.text(Bold, {end, y}, value, paper, 1, 0, 85);
@@ -633,9 +642,10 @@ void App::realmUI() {
         button(
             {l, 595, 306, 28}, logisticsMap() ? "Return to map" : "Supply map",
             [this] {
+                bool show = !logisticsMap();
                 if (grid == 2)
                     grid = 0;
-                supplyLayer = !supplyLayer;
+                supplyLayer = show;
             },
             "Estimate this corps' supplies on arrival with the equipment currently in stock", logisticsMap());
     } else if (desk == 6) {

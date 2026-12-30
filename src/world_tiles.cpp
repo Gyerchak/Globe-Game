@@ -83,8 +83,7 @@ std::span<const MapRect> WorldTiles::update(const Planet& p, int mode, int focus
     else if (selected != focus) {
         invalidateSelection(p, selected);
         invalidateSelection(p, focus);
-    } else if (valid.all() ||
-               (center == cam.center && screen == viewport && altitude == cam.altitude &&
+    } else if ((center == cam.center && screen == viewport && altitude == cam.altitude &&
                 focal == cam.focal && out == cam.out && east == cam.east && north == cam.north))
         return {};
     if (mode <= 1 && detail.empty())
@@ -115,10 +114,14 @@ std::span<const MapRect> WorldTiles::update(const Planet& p, int mode, int focus
         return caps;
     }();
     Frustum view(cam, viewport);
+    visible.clear();
     for (int i = 0; i < count; ++i) {
-        if (valid[i] || !view.intersects(bounds[i]))
+        if (!view.intersects(bounds[i]))
             continue;
         MapRect rect{(i % columns) * side, (i / columns) * side, side, side};
+        visible.push_back(rect);
+        if (valid[i])
+            continue;
         membership[i] = paintRect(p, layer, rgba, focus, rect,
                                   layer <= 1 ? std::span<uint8_t>(detail) : std::span<uint8_t>{}, supply);
         valid.set(i);

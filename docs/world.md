@@ -1,6 +1,6 @@
 # Grand campaign
 
-Choose **Grand campaign** or press **Enter** at the title screen. Crowns & Countries follows a fictional society from 1444, 1836 or 1936 through the end of 2035. The clock stops at 1 January 2036. Up to 24 powers can emerge. A tiny island world may have room for just one.
+Click a year to open setup in that era. You can also choose **Grand campaign** or press **Enter** at the title screen. Crowns & Countries follows a fictional society from 1444, 1836 or 1936 through the end of 2035. The clock stops at 1 January 2036. Up to 24 powers can emerge. A tiny island world may have room for just one.
 
 - **1444** starts with a single field army slot and three founding inventions to discover.
 - **1836** opens industrial production, field guns, a second corps, doctrines and battle plans. Founding inventions and two discoveries per branch are available at the start.
@@ -36,7 +36,7 @@ Border edits persist in a version 4 journal. Starting a campaign without edits s
 ## First steps
 
 1. The game opens at Aster with the clock paused. To take a different throne, open **Countries**, visit a capital and click **Rule here** before issuing orders or starting the clock. The charter tracks three schools, five markets and six road links.
-2. Build a **School**. Choose another settlement, shown as a diamond, and build a **Market** there. Capitals carry shields.
+2. Build a **School**. Follow a road to another settlement and build a **Market** there. Capitals carry shields. Towns appear as miniature buildings at regional zoom and diamonds farther away.
 3. Select a town and build a **Road**. It finds the nearest town reachable across land without an existing direct connection. Trade favors different resources and markets at the ends. Long routes carry less.
 4. Choose **Play** or press **Space**. Each tick advances ten simulated minutes. The calendar uses 30-day months and twelve months per year. Speed 0 takes one tick per second. Speed 8 advances one day per second, and speed 14 advances one month per second. The menu pauses time.
 5. Check the **People** and **Weather** layers. Climate and soil affect growth. Storms and extreme temperatures reduce capacity. Travel connections and market access make towns more attractive to migrants. Schools raise knowledge, which spreads along trade routes.
@@ -58,11 +58,17 @@ All nine tabs share one population, treasury and clock. The top bar shows availa
 | Chronicle | Respond to a dispatch. | The first arrives in month five. Later decisions reflect prices, storms, succession and war. After four months the second option takes effect. |
 | Budget | Adjust taxes and choose among health, public works and defence. | Higher taxes raise unrest. Programmes need money each month. Surplus beyond the reserve builds public capital with diminishing returns. |
 
-![A cabinet debating open borders](politics.png)
+![A cabinet debating open borders](assembly.png)
+
+**Reading Parliament.** The coloured arc shows each occupation’s share of political clout. The central value adds up the groups in office. Compare this with trust in each row and the separate support figure for a bill before changing the cabinet.
 
 **Prices and migration.** An index of 100 means supply meets demand before duties. A monthly job census assigns residents to agriculture, craft production, trade and teaching. Connected towns compete for workers. A grant of 18 gold raises attraction at the selected town for twelve months. A pact or open borders allows foreign arrivals. War closes that route. Migration transfers people and can carry knowledge. Job counts refer to the census before that month's moves.
 
 **Family.** Each heir inherits one of two copies at each of eight loci from each parent. These influence abilities and the face shown at court. Tutoring is personal and ends with the pupil. Rulers retire once their successor is an adult. The family display keeps the current generation, spouse, two claimants and an heir's partner. Focus affects income, political support or command.
+
+**Court → Family tree and traits** opens the current household. Pick a portrait to see each inherited value. For a child, the first two columns show the one copy passed down by each parent. A skill includes those two values plus lessons, capped at ten. Appearance uses only the inherited values. Portraits change with age and office. **Esc** returns to court.
+
+![Two siblings, their parents and the heir’s spouse, with the selected heir’s inherited skills and features](lineage.png)
 
 **Budget.** Basic monthly income starts at two gold plus one third of trade volume rounded down. Laws, administration, the court, research, pacts, services and troops modify it. Civil upkeep scales with population, territory and trade. Services need a reserve of 40 gold after payment. The investment target rises with trade, population and war. Public capital loses 5% of its stock each month. Rival treasuries follow the same reserve curve.
 
@@ -74,6 +80,10 @@ Use the mouse or touch to select a cell. Right drag or drag a finger to rotate, 
 
 ## Reading the map
 
+The lower-right map marks the capital in gold and outlines the area you can see. Click anywhere on it to move the camera while keeping your selection and orders. **N** toggles names and **T** toggles routes. Country names give way to town names as you zoom closer. Names are fictional and stay with the location across changes of government. Province numbers and survey IDs remain the reference for a precise location.
+
+![The political map with separate national and provincial borders, route lines and a world inset](illustrated-atlas.png)
+
 The [survey guide](map-system.md) explains fine Earth IDs, local weather, movement and the province grid. Press **L twice** and click a point to see its readings. Double-click to inspect the point at close range. The selection pin stays local during council play.
 
 | Layer | What to look for |
@@ -83,6 +93,8 @@ The [survey guide](map-system.md) explains fine Earth IDs, local weather, moveme
 | Weather | Blue to red for temperature, cyan rain, ivory snow, purple storms |
 | Goods | Gold grain, green timber, slate iron, orange copper, white salt and blue fish |
 | People | Amber population, cyan knowledge, pale cells with both |
+
+On **Goods**, click a medallion to select its production cell. More symbols appear as you zoom in. Some are hidden to leave room for nearby labels. Terrain uses forest and mountain symbols at regional scale. The Local panel picks a scene for the terrain, settlement or era. The illustration is an impression of the site.
 
 Wind and current values are east and south components in simulation units. Cloud and soil are percentages. Weather evolves by simulated day. The economy updates monthly. The Earth mode models fictional countries and conditions on real geography.
 
@@ -100,7 +112,11 @@ Choose **Edit terrain** during world setup or inside the Almanac. The editor wor
 
 ## Campaign operations
 
+**Military → Supply map** shades the map from red through gold to teal. Select a destination to read the estimated march supply there. A friendly road or market can make a longer route worthwhile. The estimate uses the selected formation’s equipment needs, current stores, prices, unrest, local infrastructure and diplomatic access. Future production, other corps consuming equipment and changes of control can alter the result. The counter shows the last resolved supply and cohesion.
 
+Click a friendly counter to select its corps in solo play. In a hosted council a click opens Military at the unit’s position. Use **Next corps** explicitly to change shared command. Choose **Return to map** or a normal layer to leave the supply view.
+
+![Three formations at Norwood and the supply forecast in July 1936](supply.png)
 
 Each month the simulation resolves growth, trade and migration before advancing your research, military and diplomatic orders. **Countries** or **Tab** pauses time, compares economies and lets you select another capital.
 

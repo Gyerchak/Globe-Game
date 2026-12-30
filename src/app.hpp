@@ -60,6 +60,9 @@ class App {
     void gridMode();
     std::string notice, hint;
     std::vector<Hotspot> spots;
+    std::array<Box, 5> opaquePanels{};
+    int panelCount = 0;
+    void occlude(Box box);
     std::vector<std::pair<Box, int>> markers;
     bool quiet = false, canResume = false, hasSave = false, diagnostics = false;
     SDL_AudioStream* audio = nullptr;

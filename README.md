@@ -8,7 +8,13 @@ Choose **Grand campaign** or press **Enter**. Begin in 1444, 1836 or 1936. Pick 
 
 Press **L twice** to survey a location. The map shows the original Earth land and sea IDs, province, elevation and estimated local conditions. Follow drainage on Terrain, compare wind and currents on Weather, or inspect monthly migration on People.
 
-![The court and the political map](docs/court.png)
+![Aster in 1444 with the capital of Norwood selected and the original Earth relief beneath political borders](docs/illustrated-atlas.png)
+
+Click a **year** on the title screen to open setup in that era. Zoom from shields and country names down to towns, roads, fields and river courses. Click the inset map to move the camera. **N** toggles names and **T** toggles routes.
+
+- **Politics** shows the balance of power in the cabinet alongside prices, living conditions and migration.
+- Open **Court → Family tree and traits** to compare the [heir and both parents](docs/lineage.png). Select a relative to see which skills came from tutoring.
+- Open **Military → Supply map** to [estimate supply on the march](docs/supply.png). Select a friendly counter to switch corps in solo play.
 
 Try building a school at your capital, then forming a cabinet in **Politics**. Teachers gain influence as education spreads. Establish a trade pact to ease migration, marry your heir abroad, or develop the province and tax its surplus. Later, build arsenals and send several corps on planned offensives. Press **Enter** to advance one month, **Space** to play or pause and **Tab** to compare states. Hold first place at the start of 2036 to win. The [campaign guide](docs/world.md) explains the choices and [design notes](docs/design-audit.md) trace their origins.
 
@@ -16,7 +22,7 @@ Try building a school at your capital, then forming a cabinet in **Politics**. T
 
 Command one of six maritime powers on a rotating Earth. Settle ports, secure trade goods, negotiate pacts and take territory. You have two orders each year. Reach 160 prestige first or lead the standings at the end of 1550.
 
-![Globe with the Baltic League selected](docs/menu.png)
+![Globe with the Baltic League selected](docs/frontispiece.png)
 
 ## First voyage
 
@@ -88,7 +94,7 @@ make test
 ./Globe --size 1920 1080 --benchmark 2400
 ```
 
-Make builds `Globe`, `.obj/`, `.shaders/` and a 157 MiB map cache at `.data/earth.map`. Keep the executable, `.data/`, `.shaders/` and optional local detail file together. If the cache is missing, run `make`. Use `make -B -j5` to replace a damaged cache or switch compilers. Linux, Windows and Android use Vulkan. Apple devices use Metal.
+Make builds `Globe`, `.obj/`, `.shaders/` and a 157 MiB map cache at `.data/earth.map`. Keep the executable, `.data/`, `.shaders/`, `assets/art/`, `assets/fonts/` and optional local detail file together. If the cache is missing, run `make`. Use `make -B -j5` to replace a damaged cache or switch compilers. Linux, Windows and Android use Vulkan. Apple devices use Metal.
 
 ## Display performance
 

@@ -1,5 +1,14 @@
 # Globe design checklist
 
+## Illustrated atlas · 0.9.0
+
+- **Cartography.** The original world plan and camera prompts call for one navigable planet with finer detail as the player approaches. The inset follows the camera. Country names, towns, roads, rivers and local production use campaign cells. Fine survey mode leaves the historical land and sea IDs available for inspection.
+- **Politics.** The arc represents the clout of existing occupations and highlights the cabinet. A law can have different support. The People layer continues to map the actual monthly transfers.
+- **Dynasty.** Select an heir to trace three abilities and five visible features back to their parents. Lessons appear separately. The household view uses living records kept by the simulation.
+- **Operations.** Formation counters display cohesion and supply. The march forecast shares the monthly supply calculation. It uses the current stores and the chosen formation, so it cannot account for intervening production and other units drawing equipment later.
+
+The [reference table](#crowns--countries--30-december-2026) describes which features informed these choices. See the [illustrated campaign guide](world.md) for the controls and examples.
+
 ## Map recovery · 30 December 2026
 
 The [world survey](map-system.md) connects strategic provinces to the July land and sea directory. The June plan specifies zoom-dependent, visible sections. The current implementation calculates camera coverage, refreshes the affected sections and streams nearby high-resolution terrain when available. It keeps stable campaign IDs, supports polar and date-line views, and extends the previous maximum camera altitude from 11 to 28. Relief intensity remains adjustable. The sphere uses terrain shading, with a spherical silhouette.

@@ -12,6 +12,10 @@ The organisations in charge of the Copernicus programme by law or by delegation 
 
 Redistribution or communication of these layers is subject to the same obligations in Article 6 of the [Copernicus WorldDEM-30 licence](https://documentation.dataspace.copernicus.eu/APIs/SentinelHub/Data/DEM/resources/license/License-COPDEM-30.pdf). Retain these notices and require subsequent distributors to do the same. This independent game has no official endorsement.
 
+## Artwork
+
+The twelve landscape illustrations in `assets/art/landscapes.png` were created for Globe with OpenAI’s built-in image generation tool. Globe draws the portraits, heraldry, settlement and army symbols, maps and interface from its own code and game data.
+
 ## Fonts
 
 Liberation Sans, Charis and DejaVu Sans Mono are distributed with their copyright and license texts in assets/fonts. The files are unmodified. The filenames used by the game identify the roles of the fonts.

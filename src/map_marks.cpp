@@ -138,9 +138,11 @@ void App::mapMarks() {
                 hint = format("{}   /   {} people   /   {}% knowledge", placeName(p, id), city.population,
                               city.knowledge);
         }
+        if (s.layer == 3 || s.layer == 0)
+            occupied.push_back(hit);
         if (!labels || grid == 2)
             return;
-        if (!capital && (!fine || !clear({at.x - 6, at.y - 6, 12, 12})))
+        if (!capital && !fine)
             return;
         if (!cities && !capital)
             return;
@@ -200,31 +202,74 @@ void App::mapMarks() {
             }
         }
     }
-    if (!logisticsMap() && s.layer == 3 && cam.altitude < 1.55f && grid != 2) {
-        // Sample actual goods at the projection scale. Each marker and
-        // its action belong to the same accessible simulation cell.
+    if (!logisticsMap() && grid != 2 &&
+        ((s.layer == 3 && cam.altitude < 1.55f) ||
+         (s.layer == 0 && cam.altitude < .74f && cam.altitude > .055f))) {
+        // Anchor detail to the world's tile lattice. A good keeps its location
+        // while the camera moves. Smaller cells emerge on approach.
         constexpr Emblem goods[]{Emblem::Leaf, Emblem::Fish,   Emblem::Wheat, Emblem::Timber,
                                  Emblem::Iron, Emblem::Copper, Emblem::Salt};
-        for (float y = 142; y < height - 118; y += 76)
-            for (float x = 43; x < width - 38; x += 78) {
-                auto pin = cam.pick({x, y});
-                if (!pin)
-                    continue;
-                int id = cellAt(coords(*pin));
-                const auto& c = p.cells[id];
-                auto at = point(id);
-                if (c.resource == Planet::Resource::None || c.settled || !at)
-                    continue;
-                Box b{at->x - 15, at->y - 15, 30, 30};
-                if (!clear(b))
-                    continue;
-                occupied.push_back(b);
-                ui.medallion(*at, 12, rgb(0x1c2a31));
-                emblem(ui, *at, 17, goods[int(c.resource)]);
-                registerBox(b, [this, id] { sim->select(id); });
-                if (b.has(mouse))
-                    hint = format("{}   /   Province {}", Planet::name(c.resource), c.region + 1);
-            }
+        const int stride = cam.altitude > .69f ? 8 : cam.altitude > .35f ? 4 : cam.altitude > .18f ? 2 : 1;
+        const int count = stride * stride;
+        for (auto block : tiles.visibleBlocks()) {
+            for (int y = block.y; y < block.y + block.h; y += stride)
+                for (int x = block.x; x < block.x + block.w; x += stride) {
+                    auto hsh = uint32_t(x) * 73856093u ^ uint32_t(y) * 19349663u ^ p.seed;
+                    hsh = (hsh ^ (hsh >> 16)) * 0x7feb352du;
+                    for (int n = 0; n < count; ++n) {
+                        int j = int((hsh + uint32_t(n) * 19u) & uint32_t(count - 1));
+                        int id = (y + j / stride) * Planet::w + x + j % stride;
+                        const auto& c = p.cells[id];
+                        if (c.settled)
+                            continue;
+                        bool goodsMode = s.layer == 3;
+                        bool mountain = c.biome == Planet::Biome::Alpine;
+                        if (goodsMode) {
+                            if (c.resource == Planet::Resource::None)
+                                continue;
+                            if (!c.land() && cam.altitude > .48f && (hsh % 4))
+                                continue;
+                        } else if (!c.land() || c.road || c.farm || (!mountain && c.forest < 51))
+                            continue;
+                        auto at = point(id);
+                        if (!at || !visible(*at))
+                            break;
+                        const float area = goodsMode ? 18.f : 13.f;
+                        Box b{at->x - area, at->y - area, 2 * area, 2 * area};
+                        if (!clear(b))
+                            break;
+                        occupied.push_back(b);
+                        if (goodsMode) {
+                            ui.medallion(*at, 13, rgb(0x1c2a31));
+                            emblem(ui, *at, 19, goods[int(c.resource)]);
+                            registerBox(b, [this, id] { sim->select(id); });
+                            if (b.has(mouse))
+                                hint = format("{}   /   Province {}", Planet::name(c.resource), c.region + 1);
+                        } else {
+                            float size = std::clamp(4.6f / cam.altitude, 6.f, 13.f);
+                            for (int k = 0; k < 3; ++k) {
+                                vec2 base =
+                                    *at + vec2(float(k - 1) * size * .62f, (k == 1 ? -.22f : .25f) * size);
+                                float tall = size * (k == 1 ? 1.33f : .93f);
+                                float half = tall * (mountain ? .65f : .33f);
+                                vec2 peak = base - vec2(0, tall), a = base - vec2(half, 0),
+                                     b1 = base + vec2(half, 0);
+                                ui.triangle(a, peak, b1, alpha(ink, 167));
+                                if (mountain) {
+                                    ui.triangle(a + vec2(1, -.4f), peak + vec2(0, 1.3f), base, rgb(0xaf9473));
+                                    ui.triangle(peak, peak + vec2(-half * .42f, .42f * tall),
+                                                peak + vec2(half * .29f, .30f * tall), paper);
+                                } else {
+                                    ui.line(base, base + vec2(0, 2), rgb(0x50371f), 1.2f);
+                                    ui.triangle(a, peak, base, rgb(0x647947));
+                                    ui.triangle(peak, base, b1, rgb(0x1f4834));
+                                }
+                            }
+                        }
+                        break;
+                    }
+                }
+        }
     }
 }
 } // namespace globe

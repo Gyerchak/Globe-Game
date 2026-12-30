@@ -1,5 +1,21 @@
 # Performance update
 
+## Illustrated atlas · 0.9.0
+
+On the same RTX 3060, four runs of each Clang build used the same packed 32K map, 1,600 × 900 Vulkan window, VSync off, 180 warm-up frames and 1,600 measured frames per scene. Run order was new, old, old, new, old, new, new, old. Values are medians of the four mean frame intervals in milliseconds with the campaign clock paused. The benchmark reports to the nearest 0.001 ms. This test measures throughput and includes the final GPU drain.
+
+| Scene | v0.8.0 | v0.9.0 |
+| --- | ---: | ---: |
+| Political map | 0.318 | 0.342 |
+| Parliament | 0.327 | 0.349 |
+| Military | 0.327 | 0.351 |
+| Survey | 0.304 | 0.315 |
+| Pan | 0.296 | 0.300 |
+
+The new campaign views cost about 0.023–0.024 ms more per frame in this test. The shader skips the interiors of opaque panels. River shading visits only connected edges. The renderer reuses visible sections for the resource and terrain markers even when the map needs no upload.
+
+The illustrations use a single 1,254 × 1,254 RGBA texture (6.0 MiB) and the inset uses 128 KiB. Terrain and Realms now transfer a second 512 KiB plane in the same sections as the colour map, doubling the per-section bytes in those two views. The table for 0.8.0 below counts the main colour plane only. The dedicated server has no graphics dependency.
+
 ## Map survey · 30 December 2026
 
 Compared with v0.7.0 at `3909168`, the native cell array fell from 88 to 40 bytes per cell. Persistent climate fell from 16 to 3 bytes per cell. At 512 × 256 that saves **7.625 MiB per simulated world** across those arrays. Coast distances are temporary during construction. The host and each client simulate a separate world. The optional packed reader caches up to 4 MiB of decoded terrain in a graphical client.

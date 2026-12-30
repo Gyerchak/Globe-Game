@@ -835,6 +835,7 @@ void App::frame(float dt, const string& shot) {
                 scene.region[i].w = .64f;
         }
     ui.vertices.clear();
+    panelCount = 0;
     spots.clear();
     markers.clear();
     hint.clear();
@@ -896,6 +897,15 @@ void App::frame(float dt, const string& shot) {
     if (inset.x || inset.y)
         for (auto& vertex : ui.vertices)
             vertex.p += inset;
+    // The strategic pass has no ports. Reuse its unused site slots for
+    // opaque UI bounds, inset to protect filter samples at their edges.
+    if (sim && !editor) {
+        for (int i = 0; i < panelCount; ++i) {
+            auto b = opaquePanels[i];
+            scene.site[i] = {b.x + inset.x + 2, b.y + inset.y + 2, b.x + inset.x + b.w - 2,
+                             b.y + inset.y + b.h - 2};
+        }
+    }
     gpu.draw(scene, cam, ui, shot);
 }
 } // namespace globe

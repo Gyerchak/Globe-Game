@@ -15,7 +15,7 @@ class WorldTiles {
     static_assert(Planet::w % side == 0 && Planet::h % side == 0);
     std::bitset<count> valid;
     std::array<std::uint64_t, count> membership{};
-    std::vector<MapRect> patches;
+    std::vector<MapRect> patches, visible;
     std::vector<uint8_t> detail;
     int layer = -1, selected = -1;
     Strategy::SupplyProfile supply;
@@ -32,6 +32,7 @@ class WorldTiles {
     std::span<const uint8_t> features() const {
         return layer <= 1 ? std::span<const uint8_t>(detail) : std::span<const uint8_t>{};
     }
+    std::span<const MapRect> visibleBlocks() const { return visible; }
     static constexpr int total = count;
     int resident() const { return int(valid.count()); }
 };

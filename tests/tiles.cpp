@@ -110,8 +110,8 @@ void featureFixtures() {
     verifyFeatures(p, Planet::size - 1);
 }
 
-int sample(const Camera& camera, vec2 point, const std::vector<uint8_t>& full,
-           const std::vector<uint8_t>& cached) {
+int verifyVisibleRay(const Camera& camera, vec2 point, const std::vector<uint8_t>& full,
+                     const std::vector<uint8_t>& cached, const std::bitset<Planet::size>& visible) {
     auto pick = camera.pick(point);
     if (!pick)
         return 0;
@@ -122,6 +122,7 @@ int sample(const Camera& camera, vec2 point, const std::vector<uint8_t>& full,
     for (int row = int(y) - 1; row <= int(y) + 1; ++row)
         for (int col = int(x) - 1; col <= int(x) + 1; ++col) {
             int k = 4 * Planet::index(col, row);
+            assert(visible.test(k / 4));
             if (!std::equal(full.begin() + k, full.begin() + k + 4, cached.begin() + k)) {
                 std::cerr << "Miss at " << ll.x << " " << ll.y << " alt " << camera.altitude << " row " << row
                           << " col " << col << '\n';
@@ -149,12 +150,31 @@ int main() {
         auto dirty = tiles.update(p, layer, selected, c, view, pixels, invalidate);
         auto features = tiles.features();
         assert(features.size() == (layer <= 1 ? full.size() : 0));
+        // Goods and terrain symbols use the current view, including blocks
+        // retained from earlier frames that need no new texture upload.
+        auto visibleCells = [&] {
+            std::bitset<Planet::size> cells;
+            for (auto block : tiles.visibleBlocks()) {
+                assert(block.w == 16 && block.h == 16 && block.x % 16 == 0 && block.y % 16 == 0);
+                assert(block.x >= 0 && block.x + block.w <= Planet::w &&
+                       block.y >= 0 && block.y + block.h <= Planet::h);
+                for (int y = block.y; y < block.y + block.h; ++y)
+                    for (int x = block.x; x < block.x + block.w; ++x) {
+                        assert(!cells.test(y * Planet::w + x));
+                        cells.set(y * Planet::w + x);
+                    }
+            }
+            return cells;
+        };
+        auto visible = visibleCells();
         int touched = 0;
         for (auto r : dirty) {
             assert(r.w > 0 && r.h > 0 && r.x >= 0 && r.y >= 0 && r.x + r.w <= Planet::w &&
                    r.y + r.h <= Planet::h);
             touched += r.w * r.h;
             for (int y = r.y; y < r.y + r.h; ++y) {
+                for (int x = r.x; x < r.x + r.w; ++x)
+                    assert(visible.test(y * Planet::w + x));
                 int first = (y * Planet::w + r.x) * 4;
                 std::copy_n(pixels.begin() + first, 4 * r.w, device.begin() + first);
                 if (layer <= 1)
@@ -163,13 +183,14 @@ int main() {
         }
         assert(touched <= Planet::size);
         assert(tiles.update(p, layer, selected, c, view, pixels, false).empty());
+        assert(visible == visibleCells());
         paintRect(p, layer, full, selected, whole,
                   layer <= 1 ? std::span<uint8_t>(fullFeatures) : std::span<uint8_t>{});
         for (float y = .5f; y < view.y; y += 11)
             for (float x = .5f; x < view.x; x += 13) {
-                seen += sample(c, {x, y}, full, device);
+                seen += verifyVisibleRay(c, {x, y}, full, device, visible);
                 if (layer <= 1)
-                    sample(c, {x, y}, fullFeatures, deviceFeatures);
+                    verifyVisibleRay(c, {x, y}, fullFeatures, deviceFeatures, visible);
             }
         ++frames;
         return touched;

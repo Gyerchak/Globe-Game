@@ -49,6 +49,21 @@ void App::sample(string_view view) {
         noticeUntil = 0;
         return;
     }
+    if (view == "landscape" || view == "inland") {
+        useEarth = true;
+        createWorld();
+        if (!sim)
+            throw std::runtime_error("Terrain capture unavailable");
+        desk = -1;
+        sim->layer = 0;
+        if (view == "inland") {
+            cam.lon = 14.f;
+            cam.lat = 46.f;
+            sim->select(cellAt({cam.lon, cam.lat}));
+        }
+        cam.altitude = cam.target = .39f;
+        return;
+    }
     if (view == "winds" || view == "currents" || view == "migration" || view == "watershed") {
         useEarth = true;
         createWorld();
@@ -286,6 +301,12 @@ void App::smoke() {
     message("Idle timeout check");
     require(idleTimeout() > 0, "transient notices only wake on expiry");
     noticeUntil = 0;
+    for (int era : {1, 2, 0}) {
+        press(width * .063f + 57 + 121.f * era, height / 2 - 15);
+        require(panel == Panel::Create && openingYear == std::array{1444, 1836, 1936}[era], "era shortcut");
+        key(SDLK_ESCAPE);
+        frame(.016f);
+    }
     press(width * .063f + 167, height / 2 - 67);
     require(panel == Panel::Create, "grand campaign setup");
     key(SDLK_ESCAPE);
@@ -558,6 +579,22 @@ void App::smoke() {
     require(!logisticsMap() && sim->layer == 1, "restore political layer");
     press(82, 443);
     require(sim->strategy.selectedForce == 1 && sim->strategy.army.model == 2, "armour and multiple corps");
+    home();
+    sample("columns");
+    frame(.016f);
+    press(cam.center.x + 81, cam.center.y + 8);
+    require(sim->strategy.selectedForce == 1 && desk == 5, "pick a stacked corps");
+    home();
+    sample("goods");
+    frame(.016f);
+    key(SDLK_N);
+    key(SDLK_T);
+    require(!labels && !routes, "map visibility switches");
+    key(SDLK_N);
+    key(SDLK_T);
+    home();
+    sample("inland");
+    frame(.016f);
     home();
     gpu.wait();
     std::cout << "Interactive checks passed\n";

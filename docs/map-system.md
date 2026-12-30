@@ -33,6 +33,8 @@ The June prototype wrote eight raster layers with different update schedules. It
 | Survey | Analytic pointy-top hex lookup and 789 bytes of land bits per row | On demand |
 | Campaign | 131,072 cells, 40 bytes per cell and 3 bytes of climate on tested builds | Daily weather and monthly development |
 | Map colours | 16 × 16 sections with horizon and camera-plane checks | Upload newly visible and changed sections, merge contiguous runs |
+| Borders and water | Extra four bytes per cell on Terrain and Realms for six directions, flow and land use | Upload alongside changed colour sections |
+| World inset | 256 × 128 political overview | Refresh when a new world is shown or ownership changes |
 | Human movement | Last month's actual transfers, at most one group per source state | Monthly |
 | Saves and council play | Seed, settings, optional edits, time and accepted orders | Replay without serializing native object layout |
 
@@ -41,5 +43,7 @@ The camera samples smaller base textures at distance using [Vulkan mipmapping](h
 ## Compatibility and checks
 
 The old survey assigned different IDs to the two exact representations of the date line. In v0.7.0 the equator returned 11,488,687 at +180° and 11,482,381 at −180°. The old generator kept separate edge samples. There was no prior normalization for coincident longitudes. Both geographic representations now use the western meridian, while the last in-bounds eastern pixel keeps its own ID. [Survey tests](../tests/survey.cpp) preserve all centre and clipped-edge representatives. The GPU uses floating point, so very close boundary ties may differ from CPU picks. The displayed ID comes from the CPU.
+
+**Polar borders.** The country map in [v0.5.0](https://github.com/Gyerchak/Globe-Game/blob/v0.5.0/src/world_map.cpp) used the same clamped rows for slopes and borders. When the side neighbour had a different province at the top or bottom row, a second line could appear facing the pole. The behaviour persisted through v0.8.0. [The atlas change](https://github.com/Gyerchak/Globe-Game/commit/851a7f7) skips the two missing neighbours at each pole for borders, coasts and channels. Height shading still uses clamped samples. Longitude still wraps.
 
 [Tile tests](../tests/tiles.cpp) compare sampled colour and edge data against a full repaint through camera movement, roll, latitude changes, replacement maps and different projections. [Detail tests](../tests/detail.cpp) cover polar clamping, wrapped reads, malformed and truncated inputs, checksums and raw fallback. The [import guide](../import/README.md) explains how to build a local detail pack. See also [performance measurements](performance.md).

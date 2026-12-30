@@ -77,8 +77,10 @@ float riverDistance(vec2 q,int mask,float seed){
     const vec2 axis[6]=vec2[](vec2(-1,0),vec2(1,0),vec2(-.5,-.8660254),vec2(.5,-.8660254),
                            vec2(-.5,.8660254),vec2(.5,.8660254));
     float nearest=1.;
-    for(int k=0;k<6;k++){
-        if((mask&(1<<k))==0)continue;
+    mask&=63;
+    while(mask!=0){
+        int k=findLSB(mask);
+        mask&=mask-1;
         vec2 d=axis[k];
         float f=clamp(dot(q,d)*2.,0.,1.);
         float arc=f*(1.-f)*(.23+.09*seed)*(f-.45+seed*.37);
@@ -87,8 +89,15 @@ float riverDistance(vec2 q,int mask,float seed){
     }
     return sqrt(nearest);
 }
+bool covered(vec2 point,vec4 rect){
+    return point.x>rect.x && point.y>rect.y && point.x<rect.z && point.y<rect.w;
+}
 void main() {
     vec2 pos=gl_FragCoord.xy*screen.xy/screen.zw;
+    if(display.x==3. && (covered(pos,site[0])||covered(pos,site[1])||covered(pos,site[2])||
+       covered(pos,site[3])||covered(pos,site[4]))){
+        result=vec4(0.,0.,0.,1.);return;
+    }
     vec2 delta=(pos-lens.xy)*vec2(1.,-1.);
     float alt=lens.w;
     float area=alt*(2.+alt);

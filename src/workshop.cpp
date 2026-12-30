@@ -226,9 +226,27 @@ void App::strategyUI() {
                          : format("Corps {}   /   {}   /   Supply {}%   /   Cohesion {}%", index + 1,
                                   Strategy::modelName(army.model), army.supply, army.organization);
         if (gameState.grand && grid != 2)
-            registerBox(b, [this, id = army.cell, enemy] {
+            registerBox(b, [this, id = army.cell, enemy, index] {
                 sim->select(id);
                 desk = enemy ? 4 : 5;
+                if (enemy || index == sim->strategy.selectedForce)
+                    return;
+                if (councilRoom()) {
+                    message("The council shares command. Use Next corps on your turn.");
+                    return;
+                }
+                // Record exactly the same switches as Next corps to keep old
+                // journals deterministic. Never send a multiplayer order here.
+                int steps =
+                    (index + sim->strategy.slots() - sim->strategy.selectedForce) % sim->strategy.slots();
+                for (int n = 0; n < steps; ++n) {
+                    auto error = sim->command(Strategy::Command::Next);
+                    if (!error.empty()) {
+                        message(error);
+                        break;
+                    }
+                }
+                checkpoint();
             });
     };
     for (int i = 0; i < gameState.slots(); ++i) {
