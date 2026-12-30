@@ -16,7 +16,9 @@ class WorldTiles {
     std::bitset<count> valid;
     std::array<std::uint64_t, count> membership{};
     std::vector<MapRect> patches;
+    std::vector<uint8_t> detail;
     int layer = -1, selected = -1;
+    Strategy::SupplyProfile supply;
     vec2 center{}, screen{};
     vec3 out{}, north{}, east{};
     float altitude = 0, focal = 0;
@@ -25,7 +27,11 @@ class WorldTiles {
   public:
     // Repaint only missing sections and return non-overlapping upload rectangles.
     std::span<const MapRect> update(const Planet&, int mode, int focus, const Camera&, vec2 viewport,
-                                    std::span<std::uint8_t> rgba, bool changed);
+                                    std::span<std::uint8_t> rgba, bool changed,
+                                    Strategy::SupplyProfile forecast = {});
+    std::span<const uint8_t> features() const {
+        return layer <= 1 ? std::span<const uint8_t>(detail) : std::span<const uint8_t>{};
+    }
     static constexpr int total = count;
     int resident() const { return int(valid.count()); }
 };

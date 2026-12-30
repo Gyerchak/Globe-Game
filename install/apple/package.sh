@@ -38,7 +38,8 @@ app="$stage/Globe.app"
 ditto "$build/Globe.app" "$app"
 mkdir -p "$resources/.shaders" "$resources/.data" "$resources/assets"
 cp .data/earth.map "$resources/.data/"
-cp -R assets/fonts "$resources/assets/"
+cp -R assets/fonts assets/art "$resources/assets/"
+test -s "$resources/assets/art/landscapes.png"
 cp NOTICE.md LICENSE "$resources/"
 for font in Regular Bold Mono Serif; do test -s "$resources/assets/fonts/$font.ttf"; done
 for shader in planet.vert planet.frag ui.vert ui.frag; do

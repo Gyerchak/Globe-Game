@@ -20,6 +20,7 @@ app="$work/app/src/main"
 cp -R "$template/app/src/main/java" "$app/"
 mkdir -p "$app/assets" "$app/jniLibs/arm64-v8a"
 tar -xzf data.tar.gz -C "$app/assets"
+cp -R assets/art "$app/assets/assets/"
 cp -R "$work/network/prefix/licenses" "$app/assets/"
 llvm="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
 for lib in libmain.so libSDL3.so; do

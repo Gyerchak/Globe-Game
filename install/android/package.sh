@@ -18,6 +18,6 @@ tools=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
 unzip -Z1 "$apk" > "$work/entries"
 for entry in lib/arm64-v8a/{libmain,libSDL3}.so assets/.data/earth.map assets/.data/installed \
              assets/.shaders/{planet,ui}.{vert,frag}.spv assets/assets/fonts/{Regular,Bold,Mono,Serif}.ttf \
-             assets/LICENSE assets/NOTICE.md assets/licenses/{ZeroMQ,libsodium}.txt; do
+             assets/assets/art/landscapes.png assets/LICENSE assets/NOTICE.md assets/licenses/{ZeroMQ,libsodium}.txt; do
     grep -Fx "$entry" "$work/entries" || { echo "Missing $entry" >&2; exit 1; }
 done

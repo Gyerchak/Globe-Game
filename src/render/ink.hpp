@@ -11,8 +11,15 @@ constexpr Color rgb(unsigned v) {
 constexpr Color alpha(Color v, unsigned a) {
     return (v & 0xffffff00U) | a;
 }
-constexpr Color paper = rgb(0xfff2d5), gold = rgb(0xe5bc76), dim = rgb(0x9eb5be), sea = rgb(0x72dbcb),
-                ink = rgb(0x07141e), lineColor = rgb(0x354854);
+constexpr Color paper = rgb(0xfff0ce), gold = rgb(0xeac079), dim = rgb(0xb9c6c7), sea = rgb(0x83dbc7),
+                ink = rgb(0x07111c), lineColor = rgb(0x52636c);
+constexpr Color gilt = rgb(0xb98d4f), deepGold = rgb(0x73532e), shell = rgb(0xffe6a1);
+constexpr Color mixInk(Color a, Color b, int amount) {
+    Color result = 0;
+    for (int s : {0, 8, 16, 24})
+        result |= (((a >> s & 255) * (255 - amount) + (b >> s & 255) * amount + 127) / 255) << s;
+    return result;
+}
 constexpr Color flags[] = {rgb(0x55dfc8), rgb(0xff8063), rgb(0xf5c15b),
                            rgb(0xc395fc), rgb(0xeb769c), rgb(0x76b7ff)};
 constexpr Color flag(int i) {
@@ -24,7 +31,7 @@ struct Box {
     vec2 center() const { return {x + w / 2, y + h / 2}; }
     bool hits(Box b) const { return x + w > b.x && b.x + b.w > x && y + h > b.y && b.y + b.h > y; }
 };
-enum Face { Small, Mono, Body, Bold, Label, Heading, Title, Display, Count };
+enum Face { Small, Mono, Body, Bold, Label, Heading, Title, Display, Inscription, Legend, Count };
 struct Glyph {
     vec2 origin, size, uv, extent;
     float advance;
@@ -49,6 +56,13 @@ struct Ink {
               float fit = 10000);
     void triangle(vec2 a, vec2 b, vec2 c, Color tint);
     void rect(Box b, Color c);
+    void gradient(Box b, Color top, Color bottom, bool grain = false);
+    void picture(Box b, int tile, Color tint = rgb(0xffffff));
+    void overview(Box b);
+    void faceplate(Box b, bool primary = false, bool hover = false, bool enabled = true);
+    void frame(Box b, bool elaborate = true);
+    void ornament(vec2 center, float size, Color tint = gold);
+    void medallion(vec2 center, float radius, Color fill);
     void stroke(Box b, Color c, float weight = 1);
     void line(vec2 a, vec2 b, Color c, float weight = 1);
     void circle(vec2 center, float r, Color c, float weight = 0);

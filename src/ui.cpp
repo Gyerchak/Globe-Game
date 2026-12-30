@@ -1,4 +1,5 @@
 #include "app.hpp"
+#include "render/emblems.hpp"
 #include <algorithm>
 #include <format>
 #include <numeric>
@@ -11,12 +12,10 @@ void App::registerBox(Box b, std::function<void()> fire) {
 }
 void App::panelBox(Box b, bool frame) {
     registerBox(b);
-    ui.rect({b.x + 4, b.y + 5, b.w, b.h}, 0x00081152);
-    ui.rect(b, 0x081722f5);
-    if (frame) {
-        ui.stroke(b, lineColor);
-        ui.rect({b.x, b.y, b.w, 1}, alpha(gold, 128));
-    }
+    if (frame)
+        ui.frame(b);
+    else
+        ui.gradient(b, rgb(0x223946), rgb(0x0b141f), true);
 }
 bool App::button(Box b, string_view s, std::function<void()> fire, string_view tip, bool accent,
                  bool enabled) {
@@ -24,35 +23,60 @@ bool App::button(Box b, string_view s, std::function<void()> fire, string_view t
     bool hovered = b.has(mouse);
     if (hovered && !tip.empty())
         hint = tip;
-    Color back = enabled
-                     ? (accent ? (hovered ? rgb(0xffdf98) : gold) : (hovered ? rgb(0x22404b) : rgb(0x102632)))
-                     : rgb(0x0d1d28);
-    ui.rect(b, back);
-    ui.stroke(b, hovered && enabled ? paper : accent && enabled ? gold : lineColor);
-    ui.text(b.h >= 46 ? Label : Bold, b.center(), s, enabled ? (accent ? ink : paper) : dim, .5f, 0,
-            b.w - 14);
+    ui.faceplate(b, accent, hovered, enabled);
+    auto face = b.h >= 46 ? Label : Bold;
+    if (enabled && !accent)
+        ui.text(face, b.center() + vec2(0, 1), s, alpha(ink, 185), .5f, 0, b.w - 14);
+    ui.text(face, b.center(), s, enabled ? (accent ? ink : paper) : dim, .5f, 0, b.w - 14);
     return hovered;
 }
 void App::title() {
     float x = width * .063f, y = height * .5f - 301, w = 357;
     auto& nation = game.nations[choice];
     auto tint = flag(choice);
-    ui.compass({x + 18, y + 15}, 22, gold);
-    ui.text(Small, {x + 54, y + 15}, "CROWNS & COUNTRIES", gold, 0, 3.2);
-    ui.text(Display, {x - 3, y + 99}, "GLOBE", paper, 0, 5, w + 5);
-    ui.rect({x, y + 162, w, 1}, alpha(gold, 110));
-    ui.diamond({x + w / 2, y + 162}, 4, gold);
-    ui.text(Body, {x, y + 187}, "Choose a realm and shape its future.", paper);
+    float mid = x + w * .5f;
+    // A brass-bound frontispiece. The globe, route and nation selector
+    // are still the live views used by the voyage on the right.
+    ui.frame({x - 24, y - 36, w + 48, 614});
+    ui.gradient({x - 16, y - 28, w + 32, 177}, rgb(0x243849), rgb(0x101e2a), true);
+    ui.rect({x + 5, y + 7, 139, 1}, gilt);
+    ui.rect({mid + 34, y + 7, 139, 1}, gilt);
+    ui.medallion({mid, y + 8}, 26, rgb(0x411927));
+    emblem(ui, {mid, y + 8}, 35, Emblem::Crown, shell);
+    ui.text(Small, {mid, y + 51}, "CROWNS & COUNTRIES", gold, .5f, 3.8f);
+    ui.text(Display, {mid + 2, y + 109}, "GLOBE", ink, .5f, 6, w);
+    ui.text(Display, {mid, y + 105}, "GLOBE", gilt, .5f, 6, w);
+    ui.text(Display, {mid, y + 103}, "GLOBE", paper, .5f, 6, w);
+    ui.rect({x, y + 158, w, 1}, gilt);
+    ui.ornament({mid, y + 158}, 14);
+    ui.text(Inscription, {mid, y + 184}, "Choose a realm and shape its future.", paper, .5f, .34f);
     button(
-        {x, y + 210, w, 51}, "Grand campaign", [this] { showSetup(); },
+        {x, y + 208, w, 48}, "Grand campaign", [this] { showSetup(); },
         "Earth, generated planets, editor and saved worlds   [Enter]", true);
-    ui.text(Small, {x + w / 2, y + 281}, "1444     /     1836     /     1936", gold, .5f, 1.8);
-    ui.rect({x, y + 310, w, 1}, lineColor);
+    for (int i = 0; i < 3; i++) {
+        int year = std::array{1444, 1836, 1936}[i];
+        Box hit{x + 121.f * i, y + 263, 115, 45};
+        if (hit.has(mouse))
+            ui.rect(hit, alpha(gold, 23));
+        ui.text(Legend, hit.center() - vec2(0, 7), to_string(year), hit.has(mouse) ? paper : gold, .5f, 1);
+        ui.text(Small, hit.center() + vec2(0, 12), std::array{"CROWNS", "INDUSTRY", "ARMOUR"}[i], dim, .5f,
+                1.3f);
+        registerBox(hit, [this, year] {
+            openingYear = year;
+            showSetup();
+        });
+    }
+    for (float gap : {118.f, 239.f})
+        ui.diamond({x + gap, y + 287}, 3.5f, gilt);
+    ui.rect({x, y + 314, w, 1}, deepGold);
     ui.text(Small, {x, y + 333}, "AGE OF SAIL    /    1500 - 1550", gold, 0, 1.65f);
     ui.text(Mono, {x + w, y + 333}, format("0{}  /  06", choice + 1), dim, 1);
     Box b{x, y + 352, w, 82};
     panelBox(b);
-    ui.rect({x, b.y, 3, b.h}, tint);
+    Box scene{b.x + 5, b.y + 5, b.w - 10, b.h - 10};
+    ui.picture(scene, 0);
+    ui.gradient(scene, alpha(ink, 126), alpha(ink, 226));
+    ui.rect({x + 4, b.y + 5, 2, b.h - 10}, tint);
     for (int dir : {-1, 1}) {
         Box edge{dir < 0 ? x : x + w - 44, b.y, 44, b.h};
         registerBox(edge, [this, dir] { choice = (choice + dir + 6) % 6; });
@@ -61,8 +85,9 @@ void App::title() {
         ui.line(p + vec2(-dir * 4, -7), p + vec2(dir * 3, 0), c, 2);
         ui.line(p + vec2(-dir * 4, 7), p + vec2(dir * 3, 0), c, 2);
     }
-    ui.text(Heading, {x + w / 2, b.y + 25}, nation.name, tint, .5f);
-    ui.text(Body, {x + w / 2, b.y + 59}, nation.perk, dim, .5f);
+    ui.text(Heading, {mid + 1, b.y + 28}, nation.name, ink, .5f);
+    ui.text(Heading, {mid, b.y + 26}, nation.name, paper, .5f);
+    ui.text(Bold, {mid, b.y + 58}, nation.perk, shell, .5f, 0, w - 85);
     float yy = y + 445;
     button(
         {x, yy, canResume ? 173.f : w, 43}, "New voyage", [this] { start(); },
@@ -102,11 +127,15 @@ void App::title() {
         ui.line(cam.center + d * (r + 20), cam.center + d * (r + (i % 5 == 0 ? 31.f : 24.f)),
                 alpha(gold, i % 5 == 0 ? 158 : 89));
     }
-    ui.circle(cam.center, r + 19, alpha(gold, 88), 1);
-    ui.circle(cam.center, r + 34, alpha(gold, 48), 1);
+    ui.circle(cam.center, r + 15, alpha(gold, 117), 1);
+    ui.circle(cam.center, r + 19, alpha(gold, 151), 1.2f);
+    ui.circle(cam.center, r + 34, alpha(gold, 110), 1);
+    ui.circle(cam.center, r + 37, alpha(gilt, 102), 1.2f);
     for (int i = 0; i < 4; i++) {
         vec2 d(std::cos(i * 1.570796f), std::sin(i * 1.570796f));
-        ui.diamond(cam.center + d * (r + 34), 4, gold);
+        auto pin = cam.center + d * (r + 27);
+        ui.medallion(pin, 11, rgb(0x152531));
+        ui.text(Small, pin, std::array{"E", "S", "W", "N"}[i], shell, .5f);
     }
     ui.text(Mono, {cam.center.x, height - 24}, "EARTH    /    WORLD GENERATOR    /    TERRAIN EDITOR", dim,
             .5f, .8f);

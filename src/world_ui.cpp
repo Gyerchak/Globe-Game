@@ -36,6 +36,7 @@ void App::createWorld(bool resume) {
                                                             std::vector<uint8_t>{}, openingYear);
         offlineWorld = std::move(candidate);
         sim = offlineWorld.get();
+        overviewDirty = true;
     } catch (const std::exception& e) {
         panel = Panel::Create;
         notice = e.what();
@@ -281,11 +282,12 @@ void App::inspectWorld() {
     auto& cell = p.cells[s.selected];
     auto date = p.date();
     auto pt = [&](int id) { return cam.project(cellNormal(id)); };
-    if (s.grand())
-        mapArrows();
-    if (cam.altitude < 1.6f) {
-        if (!s.grand() ||
-            !((s.layer == 2 && vectors) || (s.layer == 4 && migrations) || (grid == 2 && s.layer == 0)))
+    if (s.grand()) {
+        if (!logisticsMap())
+            mapArrows();
+        mapMarks();
+    } else {
+        if (cam.altitude < 1.6f) {
             for (const auto& route : p.routes) {
                 bool highlight = route.from == s.selected || route.to == s.selected;
                 std::optional<vec2> prev;
@@ -298,50 +300,37 @@ void App::inspectWorld() {
                     prev = xy;
                 }
             }
-        for (int id : s.towns) {
-            auto& town = p.cells[id];
-            if (town.owner < 0 || id == p.countries[town.owner].capital)
-                continue;
-            if (auto xy = pt(id); xy && xy->x >= 0 && xy->x < width && xy->y >= 75 && xy->y < height - 70) {
-                ui.diamond(*xy, 7, ink);
-                ui.diamond(*xy, 5, countryTint(p.emblem(town.owner)));
-                if (town.school)
-                    ui.circle(*xy, 9, paper, 1);
-                registerBox({xy->x - 8, xy->y - 8, 16, 16}, [this, id] { sim->select(id); });
+            for (int id : s.towns) {
+                auto& town = p.cells[id];
+                if (town.owner < 0 || id == p.countries[town.owner].capital)
+                    continue;
+                if (auto xy = pt(id);
+                    xy && xy->x >= 0 && xy->x < width && xy->y >= 75 && xy->y < height - 70) {
+                    ui.diamond(*xy, 7, ink);
+                    ui.diamond(*xy, 5, countryTint(p.emblem(town.owner)));
+                    if (town.school)
+                        ui.circle(*xy, 9, paper, 1);
+                    registerBox({xy->x - 8, xy->y - 8, 16, 16}, [this, id] { sim->select(id); });
+                }
             }
         }
-    }
-    for (size_t i = 0; i < p.countries.size(); ++i) {
-        auto& nation = p.countries[i];
-        auto xy = pt(nation.capital);
-        if (!xy || xy->x < 0 || xy->x >= width || xy->y < 70 || xy->y >= height - 65)
-            continue;
-        auto at = *xy;
-        auto c = countryTint(p.emblem(int(i)));
-        if (s.grand())
-            crest(at, i == 0 ? 16 : 12, p.emblem(int(i)));
-        else {
+        for (size_t i = 0; i < p.countries.size(); ++i) {
+            auto& nation = p.countries[i];
+            auto xy = pt(nation.capital);
+            if (!xy || xy->x < 0 || xy->x >= width || xy->y < 70 || xy->y >= height - 65)
+                continue;
+            auto at = *xy;
+            auto c = countryTint(p.emblem(int(i)));
             ui.circle(at, 9, ink);
             ui.circle(at, 9, c, 1.5f);
             ui.star(at, 6, c);
+            if (cam.altitude < 1.6f || i == 0) {
+                float length = ui.width(Small, nation.name) + 14;
+                ui.rect({at.x - length * .5f, at.y + 15, length, 22}, alpha(ink, 218));
+                ui.text(Small, at + vec2(0, 26), nation.name, c, .5f);
+            }
+            registerBox({at.x - 10, at.y - 10, 20, 20}, [this, id = nation.capital] { place(id); });
         }
-        if (s.grand() && s.layer == 1 && cam.altitude < 1.6f) {
-            // Widely spaced country names keep the map readable at strategic zoom.
-            string letters = nation.name;
-            for (auto& ch : letters)
-                if (ch >= 'a' && ch <= 'z')
-                    ch = char(ch - 'a' + 'A');
-            vec2 labelAt = at + vec2(0, 33);
-            float tracking = std::clamp(4 / cam.altitude, 2.f, 8.f);
-            for (auto shift : {vec2(-1, 0), vec2(1, 0), vec2(0, -1), vec2(0, 1)})
-                ui.text(Label, labelAt + shift, letters, ink, .5f, tracking, 134);
-            ui.text(Label, labelAt, letters, paper, .5f, tracking, 134);
-        } else if (cam.altitude < 1.6f || i == 0) {
-            float length = ui.width(Small, nation.name) + 14;
-            ui.rect({at.x - length * .5f, at.y + 15, length, 22}, alpha(ink, 218));
-            ui.text(Small, at + vec2(0, 26), nation.name, c, .5f);
-        }
-        registerBox({at.x - 10, at.y - 10, 20, 20}, [this, id = nation.capital] { place(id); });
     }
     if (grid == 2 && s.grand()) {
         auto ll = surveyed();
@@ -354,7 +343,7 @@ void App::inspectWorld() {
             ui.circle(*pos, 6, ink, 3);
             ui.circle(*pos, 6, gold, 1.5);
         }
-    } else if (auto pos = pt(s.selected)) {
+    } else if (auto pos = pt(s.selected); pos && (!s.grand() || !cell.settled)) {
         bool isCapital = cell.owner >= 0 && p.countries[cell.owner].capital == s.selected;
         float r = std::clamp(cam.focal * .007f / cam.altitude, s.grand() && isCapital ? 21.f : 12.f, 65.f);
         ui.circle(*pos, r + 2, ink, 3);
@@ -462,16 +451,29 @@ void App::inspectWorld() {
         button(
             {bar + 106 * i, height - 67, 101, 41}, layers[i],
             [this, i] {
+                supplyLayer = false;
                 sim->layer = i;
                 sim->dirty = sim->changed = true;
             },
-            {}, i == s.layer);
+            {}, i == s.layer && !logisticsMap());
     button({bar + 531, height - 67, 54, 41}, "-", [this] { cam.zoom(.38f); });
     button({bar + 590, height - 67, 54, 41}, "+", [this] { cam.zoom(-.38f); });
     string_view label = grid == 2 ? s.earth ? "Fine survey   /   Click to pin   /   Orders use the larger hex"
                                             : "Local survey   /   Click to pin a point"
                                   : legend[s.layer];
-    if (s.grand() && s.layer == 2) {
+    if (logisticsMap()) {
+        const auto& forces = s.strategy;
+        int estimate = forces.supplyProfile(forces.formation(forces.selectedForce), true).at(cell);
+        float left = width * .5f - 222;
+        panelBox({left - 7, height - 121, 458, 41});
+        ui.text(Small, {left + 6, height - 101}, format("MARCH SUPPLY   {}%", estimate), paper, 0, .7f, 149);
+        Color swatches[]{rgb(0xb33442), rgb(0xe0a14d), rgb(0x40b8a6)};
+        for (int i = 0; i < 3; i++) {
+            ui.diamond({left + 172 + i * 89.f, height - 101}, 6, swatches[i]);
+            ui.text(Small, {left + 184 + i * 89.f, height - 101},
+                    std::array{"Critical", "Limited", "Supplied"}[i], paper);
+        }
+    } else if (s.grand() && s.layer == 2) {
         float left = width * .5f - 238;
         panelBox({left - 7, height - 121, 490, 40});
         ui.text(Small, {left + 4, height - 101}, "Blue cold   /   Red warm", paper);

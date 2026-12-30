@@ -1,5 +1,6 @@
 #include "app.hpp"
 #include "world_map.hpp"
+#include "render/miniatures.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -45,6 +46,7 @@ void App::buildMap() {
                                                    editor->heights, sim->opening);
         offlineWorld = std::move(candidate);
         sim = offlineWorld.get();
+        overviewDirty = true;
         editor.reset();
         painting = false;
         grid = 0;
@@ -166,46 +168,92 @@ void App::command(Strategy::Command order) {
 void App::strategyUI() {
     auto& p = sim->planet;
     auto& gameState = sim->strategy;
-    auto force = [&](const Strategy::Army& army, Color c) {
+    std::array<Box, 4> counters{};
+    int count = 0;
+    auto force = [&](const Strategy::Army& army, Color c, int index) {
         if (!army.strength || army.cell < 0)
             return;
         auto anchor = cam.project(cellNormal(army.cell));
-        auto prev = anchor;
+        auto previous = anchor;
         for (int cell : army.path) {
             auto next = cam.project(cellNormal(cell));
-            if (next && prev) {
-                ui.line(*prev, *next, ink, 3);
-                ui.line(*prev, *next, c, 1.7);
+            if (next && previous) {
+                ui.line(*previous, *next, alpha(ink, 219), 4.6f);
+                ui.line(*previous, *next, c, 2.1f);
+                vec2 d = *next - *previous;
+                if (glm::dot(d, d) > 29 * 29) {
+                    vec2 u = glm::normalize(d), n = {u.y, -u.x}, m = (*next + *previous) * .5f;
+                    ui.triangle(m + u * 5.f, m - u * 4.f + n * 4.f, m - u * 4.f - n * 4.f, c);
+                }
             }
-            prev = next;
+            previous = next;
         }
-        if (!anchor || anchor->x < 308 || anchor->x > width - 250 || anchor->y < 114 ||
-            anchor->y >= height - 112)
+        if (!anchor || anchor->x < 10 || anchor->x > width - 12 || anchor->y < 84 || anchor->y > height - 76)
             return;
-        auto origin = *anchor + vec2(13, -36);
-        ui.line(*anchor, origin + vec2(0, 22), ink, 4);
-        ui.line(*anchor, origin + vec2(0, 22), c, 2);
-        ui.rect({origin.x, origin.y, 53, 24}, ink);
-        ui.stroke({origin.x, origin.y, 53, 24}, c);
-        ui.diamond(origin + vec2(10, 12), 4, c);
-        ui.text(Small, origin + vec2(32, 12), std::to_string(army.strength), c, .5);
+        bool enemy = index < 0, focus = index == gameState.selectedForce;
+        float dx = (anchor->x + 131 > width - 232) ? -132 : 41;
+        Box b{anchor->x + dx, std::clamp(anchor->y - 54, 124.f, height - 173), 91, 39};
+        auto hits = [&] {
+            for (int j = 0; j < count; ++j)
+                if (b.hits(counters[j]))
+                    return true;
+            return false;
+        };
+        float initial = b.y;
+        for (int j = 1; hits() && j < 9; ++j)
+            b.y = std::clamp(initial + (j % 2 ? 1.f : -1.f) * ((j + 1) / 2) * 43.f, 124.f, height - 173);
+        counters[count++] = b;
+        auto origin = vec2(dx > 0 ? b.x : b.x + b.w, b.y + b.h * .5f);
+        ui.line(*anchor, origin, ink, 3.8f);
+        ui.line(*anchor, origin, c, 1.3f);
+        ui.diamond(*anchor, 5, ink);
+        ui.diamond(*anchor, 3, c);
+        ui.rect({b.x + 2, b.y + 3, b.w, b.h}, alpha(ink, 137));
+        ui.gradient(b, enemy ? rgb(0x743635) : focus ? rgb(0x295a5d) : rgb(0x394857), rgb(0x0b1621), true);
+        ui.stroke(b, focus ? shell : c);
+        unitMiniature(ui, {b.x + 19, b.y + 18}, 29, gameState.era, army.model, c);
+        ui.text(Small, {b.x + 39, b.y + 15}, enemy ? "FOE" : std::array{"I", "II", "III"}[index], c, 0, .4f);
+        ui.text(Bold, {b.x + 83, b.y + 15}, std::to_string(army.strength), paper, 1);
+        if (!enemy && gameState.grand) {
+            ui.rect({b.x + 38, b.y + 26, 45, 4}, ink);
+            ui.rect({b.x + 38, b.y + 26, 45.f * army.supply / 100, 4},
+                    army.supply < 25 ? rgb(0xff9372) : sea);
+            ui.rect({b.x + 38, b.y + 32, 45, 2}, ink);
+            ui.rect({b.x + 38, b.y + 32, 45.f * army.organization / 100, 2}, gold);
+        }
+        if (b.has(mouse))
+            hint = enemy ? format("Enemy   /   {} troops   /   Training {}", army.strength, army.training)
+                         : format("Corps {}   /   {}   /   Supply {}%   /   Cohesion {}%", index + 1,
+                                  Strategy::modelName(army.model), army.supply, army.organization);
+        if (gameState.grand && grid != 2)
+            registerBox(b, [this, id = army.cell, enemy] {
+                sim->select(id);
+                desk = enemy ? 4 : 5;
+            });
     };
     for (int i = 0; i < gameState.slots(); ++i) {
         const auto& unit = gameState.formation(i);
-        force(unit, i == gameState.selectedForce ? sea : paper);
         if (unit.target >= 0 && !unit.assault && unit.cell >= 0) {
             vec3 a = cellNormal(unit.cell), b = cellNormal(unit.target);
             for (int j = 0; j < 40; j += 2) {
-                auto from = cam.project(glm::normalize(glm::mix(a, b, float(j) / 40)));
-                auto to = cam.project(glm::normalize(glm::mix(a, b, float(j + 1) / 40)));
-                if (from && to)
-                    ui.line(*from, *to, gold, 2.4);
+                vec3 u = glm::mix(a, b, float(j) / 40), v = glm::mix(a, b, float(j + 1) / 40);
+                if (glm::dot(u, u) < .00001f || glm::dot(v, v) < .00001f)
+                    continue;
+                auto from = cam.project(glm::normalize(u)), to = cam.project(glm::normalize(v));
+                if (from && to) {
+                    ui.line(*from, *to, ink, 4);
+                    ui.line(*from, *to, gold, 2.2f);
+                }
             }
-            if (auto goal = cam.project(b))
+            if (auto goal = cam.project(b)) {
+                ui.circle(*goal, 18, ink, 4);
                 ui.circle(*goal, 18, gold, 2);
+            }
         }
     }
-    force(gameState.rival, rgb(0xff8664));
+    for (int i = 0; i < gameState.slots(); ++i)
+        force(gameState.formation(i), i == gameState.selectedForce ? sea : paper, i);
+    force(gameState.rival, rgb(0xff9073), -1);
     if (sim->grand())
         return;
     float l = width - 245, top = 270;

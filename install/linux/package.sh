@@ -13,7 +13,8 @@ mkdir -p "$stage"/{.data,.shaders,assets,lib,licenses}
 install -m755 Globe GlobeServer "$stage/"
 install -m644 .data/{earth.map,installed} "$stage/.data/"
 install -m644 .shaders/{planet,ui}.{vert,frag}.spv "$stage/.shaders/"
-cp -R assets/fonts "$stage/assets/"
+cp -R assets/fonts assets/art "$stage/assets/"
+test -s "$stage/assets/art/landscapes.png"
 for font in Regular Bold Mono Serif; do test -s "$stage/assets/fonts/$font.ttf"; done
 install -m644 LICENSE NOTICE.md install/icon.png "$stage/"
 if [[ -f /tmp/globe-sdl/LICENSE.txt ]]; then

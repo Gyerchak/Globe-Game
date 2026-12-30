@@ -1,5 +1,6 @@
 #pragma once
 #include "planet.hpp"
+#include "strategy.hpp"
 
 namespace globe {
 // Same RRGGBBAA convention as the interface. Negative owners are unclaimed.
@@ -18,6 +19,7 @@ struct MapRect {
     int x, y, w, h;
 };
 // The returned mask lists region IDs modulo 64. Collisions can only cause an extra repaint.
-std::uint64_t paintRect(const Planet&, int layer, std::span<std::uint8_t> rgba, int selected, MapRect);
+std::uint64_t paintRect(const Planet&, int layer, std::span<std::uint8_t> rgba, int selected, MapRect,
+                        std::span<std::uint8_t> features = {}, Strategy::SupplyProfile supply = {});
 void paintWorld(const Planet&, int layer, std::span<std::uint8_t> rgba, int selected);
 } // namespace globe

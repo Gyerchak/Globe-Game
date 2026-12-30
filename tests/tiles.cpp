@@ -6,6 +6,110 @@
 
 using namespace globe;
 namespace {
+constexpr MapRect whole{0, 0, Planet::w, Planet::h};
+
+// Odd rows move one half-column east. Work in doubled x coordinates so
+// the six direction vectors stay the same on odd and even rows.
+int adjacent(int id, int edge) {
+    constexpr int dx[]{-2, 2, -1, 1, -1, 1}, dy[]{0, 0, -1, -1, 1, 1};
+    int row = id / Planet::w, y = row + dy[edge];
+    if (y < 0 || y >= Planet::h)
+        return -1;
+    int x2 = 2 * (id % Planet::w) + (row & 1) + dx[edge];
+    return Planet::index((x2 - (y & 1)) / 2, y);
+}
+
+void verifyFeatures(const Planet& p, int selected) {
+    std::vector<uint8_t> color(4 * Planet::size), detail(color.size()), plain(color.size());
+    paintRect(p, 1, color, selected, whole, detail);
+    paintWorld(p, 1, plain, -1);
+    int focus = p.cells[selected].region;
+    assert(focus >= 0);
+    assert(!std::equal(color.begin() + 4 * selected, color.begin() + 4 * selected + 3,
+                       plain.begin() + 4 * selected));
+    int frontiers = 0, coasts = 0, channels = 0;
+    for (int id = 0; id < Planet::size; ++id) {
+        const auto& c = p.cells[id];
+        int k = id * 4, flow = c.river;
+        assert((detail[k] >> 6) == ((c.owner >= 0) + 2 * c.farm));
+        assert((detail[k + 1] >> 6) == (c.road + 2 * c.settled));
+        assert(detail[k + 3] == c.forest);
+        assert((color[k + 3] >> 6) == ((c.region == focus) + 2 * c.land()));
+        assert(!(plain[k + 3] & 64));
+        for (int edge = 0; edge < 6; ++edge) {
+            int bit = 1 << edge;
+            int other = adjacent(id, edge);
+            if (other < 0) {
+                assert(!((detail[k] | detail[k + 1] | detail[k + 2] | color[k + 3]) & bit));
+                continue;
+            }
+            const auto& n = p.cells[other];
+            bool coast = c.land() != n.land();
+            bool frontier = !coast && c.owner != n.owner;
+            bool river = (c.river && c.downstream == other) || (n.river && n.downstream == id);
+            assert(bool(color[k + 3] & bit) == (c.region != n.region));
+            assert(bool(detail[k] & bit) == frontier);
+            assert(bool(detail[k + 1] & bit) == coast);
+            assert(bool(detail[k + 2] & bit) == river);
+            constexpr int opposite[]{1, 0, 5, 4, 3, 2};
+            for (int plane = 0; plane < 3; ++plane)
+                assert(bool(detail[k + plane] & bit) ==
+                       bool(detail[4 * other + plane] & (1 << opposite[edge])));
+            if (river)
+                flow = std::max<int>(flow, n.river);
+            if (frontier)
+                frontiers |= bit;
+            if (coast)
+                coasts |= bit;
+            if (river)
+                channels |= bit;
+        }
+        assert((detail[k + 2] >> 6) == std::min(flow / 25, 3));
+    }
+    assert(frontiers == 63 && coasts == 63 && channels == 63);
+    // All thematic layers also highlight the exact selected cell.
+    for (int layer : {0, 2, 3, 4}) {
+        paintWorld(p, layer, color, selected);
+        paintWorld(p, layer, plain, -1);
+        int k = 4 * selected;
+        assert(!std::equal(color.begin() + k, color.begin() + k + 3, plain.begin() + k));
+        std::copy_n(plain.begin() + k, 3, color.begin() + k);
+        assert(color == plain);
+    }
+}
+
+void featureFixtures() {
+    Planet p(417);
+    verifyFeatures(p, p.countries.front().capital);
+    p.cells.assign(Planet::size, {});
+    // Isolated islands at both poles and on both parities of the date line.
+    // Each inland ring drains into its centre, including wrapped diagonals.
+    for (int id : {0, Planet::size - 1, Planet::index(0, 100), Planet::index(Planet::w - 1, 121)}) {
+        auto& c = p.cells[id];
+        c.biome = Planet::Biome::Woodland;
+        c.owner = 0;
+        c.region = 7;
+        c.forest = 93;
+        c.farm = c.road = c.settled = true;
+        for (int edge = 0; edge < 6; ++edge) {
+            int other = adjacent(id, edge);
+            if (other < 0)
+                continue;
+            auto& n = p.cells[other];
+            n.biome = Planet::Biome::Grassland;
+            n.owner = 1;
+            n.region = 8;
+            n.river = 16 * (edge + 1);
+            n.downstream = id;
+        }
+    }
+    verifyFeatures(p, 0);
+    // Keep an isolated coast on both pole rows as well as land borders.
+    p.cells[Planet::index(-1, 0)] = {};
+    p.cells[Planet::index(0, Planet::h - 1)] = {};
+    verifyFeatures(p, Planet::size - 1);
+}
+
 int sample(const Camera& camera, vec2 point, const std::vector<uint8_t>& full,
            const std::vector<uint8_t>& cached) {
     auto pick = camera.pick(point);
@@ -29,6 +133,7 @@ int sample(const Camera& camera, vec2 point, const std::vector<uint8_t>& full,
 } // namespace
 int main() {
     using namespace std::chrono;
+    featureFixtures();
     for (int id = 0; id < Planet::size; ++id) {
         auto ll = cellDegrees(id);
         assert(glm::distance(cellNormal(id), normal(ll.x, ll.y)) < 1e-6f);
@@ -36,11 +141,14 @@ int main() {
     Planet p(417);
     WorldTiles tiles;
     std::vector<uint8_t> full(Planet::size * 4), pixels(full.size(), 131), device(full.size(), 227);
+    std::vector<uint8_t> fullFeatures(full.size()), deviceFeatures(full.size(), 227);
     Camera c;
     int seen = 0, frames = 0;
     auto frame = [&](int layer, int selected, bool invalidate, vec2 view) {
         c.frame(view * .5f, view.y);
         auto dirty = tiles.update(p, layer, selected, c, view, pixels, invalidate);
+        auto features = tiles.features();
+        assert(features.size() == (layer <= 1 ? full.size() : 0));
         int touched = 0;
         for (auto r : dirty) {
             assert(r.w > 0 && r.h > 0 && r.x >= 0 && r.y >= 0 && r.x + r.w <= Planet::w &&
@@ -49,14 +157,20 @@ int main() {
             for (int y = r.y; y < r.y + r.h; ++y) {
                 int first = (y * Planet::w + r.x) * 4;
                 std::copy_n(pixels.begin() + first, 4 * r.w, device.begin() + first);
+                if (layer <= 1)
+                    std::copy_n(features.begin() + first, 4 * r.w, deviceFeatures.begin() + first);
             }
         }
         assert(touched <= Planet::size);
         assert(tiles.update(p, layer, selected, c, view, pixels, false).empty());
-        paintWorld(p, layer, full, selected);
+        paintRect(p, layer, full, selected, whole,
+                  layer <= 1 ? std::span<uint8_t>(fullFeatures) : std::span<uint8_t>{});
         for (float y = .5f; y < view.y; y += 11)
-            for (float x = .5f; x < view.x; x += 13)
+            for (float x = .5f; x < view.x; x += 13) {
                 seen += sample(c, {x, y}, full, device);
+                if (layer <= 1)
+                    sample(c, {x, y}, fullFeatures, deviceFeatures);
+            }
         ++frames;
         return touched;
     };
@@ -92,6 +206,12 @@ int main() {
     c.lon = 55;
     c.lat = 17;
     frame(1, capital, false, screen);
+    Strategy::SupplyProfile routable{-1, -1, 2};
+    assert(!tiles.update(p, 5, capital, c, screen, pixels, true, routable).empty());
+    assert(tiles.update(p, 5, capital, c, screen, pixels, false, routable).empty());
+    routable.penalty = 55;
+    assert(!tiles.update(p, 5, capital, c, screen, pixels, false, routable).empty());
+    assert(tiles.features().empty());
     bool rejected = false;
     try {
         paintRect(p, 0, pixels, -1, {0, -1, Planet::w, 1});

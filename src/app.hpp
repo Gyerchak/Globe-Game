@@ -8,7 +8,7 @@
 #include <string>
 namespace globe {
 enum class Mode { Title, Campaign, Atlas, Sandbox };
-enum class Panel { None, Menu, Help, Ledger, Result, Online, Create, WorldMenu, Census };
+enum class Panel { None, Menu, Help, Ledger, Result, Online, Create, WorldMenu, Census, Lineage };
 struct Hotspot {
     Box box;
     std::function<void()> fire;
@@ -47,6 +47,14 @@ class App {
     int vectors = 1;
     bool migrations = true;
     void mapArrows();
+    void mapMarks();
+    void navigator();
+    bool supplyLayer = false;
+    bool logisticsMap() const {
+        return supplyLayer && sim && sim->grand() && desk == 5 && !editor && !borderDraft && grid != 2;
+    }
+    bool overviewDirty = true;
+    std::vector<int> overviewOwners;
     vec2 surveyed() const;
     void focusSurvey(vec2 ll, float distance);
     void gridMode();
@@ -105,6 +113,8 @@ class App {
     void inspectWorld();
     void worldDialog();
     void census();
+    int kinSelection = 2;
+    void lineage();
     void saveWorld(bool silent = false);
     void place(int id);
     void selectCell(vec2 lonlat, bool center);

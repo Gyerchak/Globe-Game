@@ -127,6 +127,23 @@ void supplies() {
     f.tick();
     check(f.s.army.supply == 82, "Pact did not improve logistics");
 }
+void forecast() {
+    Front f;
+    f.recruit(0);
+    f.s.army.model = 2;
+    f.s.materiel = 1;
+    f.s.works = 0;
+    f.s.foodPrice = 130;
+    f.s.discontent = 15;
+    auto& place = f.p.cells[tile(0)];
+    int expected = f.s.supplyProfile(f.s.army, false).at(place);
+    check(expected == 61, "Price, road or equipment penalty incorrect");
+    auto moving = f.s.supplyProfile(f.s.army, true);
+    check(moving.at(place) == 37, "March demand missing");
+    f.tick();
+    check(f.s.army.supply == expected && f.s.materiel == 0, "Supply forecast differs from actual issues");
+    check(moving.at(f.p.cells[tile(29)]) == 6, "Foreign supply penalty");
+}
 void occupation() {
     Front f;
     f.recruit(28);
@@ -143,6 +160,7 @@ void occupation() {
 } // namespace
 int main() {
     legacy();
+    forecast();
     intercept();
     campaign();
     std::cout << "Legacy, interception, plan, annex, tribute, concession passed\n";

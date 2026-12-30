@@ -20,7 +20,8 @@ struct Scene {
 class Gpu {
     SDL_Window* window{};
     SDL_GPUDevice* dev{};
-    SDL_GPUTexture *earth{}, *provinces{}, *glyphs{}, *detail{}, *hexes{}, *simulation{};
+    SDL_GPUTexture *earth{}, *provinces{}, *glyphs{}, *detail{}, *hexes{}, *simulation{}, *landscapes{},
+        *overview{};
     SDL_GPUGraphicsPipeline *globe{}, *overlay{};
     SDL_GPUSampler *linear{}, *point{};
     // Cache only when consecutive frames have identical map inputs.
@@ -52,8 +53,10 @@ class Gpu {
     ~Gpu();
     void sync(bool enable);
     void draw(Scene scene, const Camera& cam, const Ink& ui, const std::string& shot);
+    void putOverview(const Planet& p);
     void putMap(const std::vector<uint8_t>& pixels);
-    void putMap(const std::vector<uint8_t>& pixels, std::span<const MapRect> patches);
+    void putMap(const std::vector<uint8_t>& pixels, std::span<const MapRect> patches,
+                std::span<const uint8_t> features = {});
     void wait();
     int submitted = 0;
     bool streaming() const { return pending.valid(); }

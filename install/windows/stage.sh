@@ -3,6 +3,8 @@
 set -euo pipefail
 mkdir game
 tar -xzf data.tar.gz -C game
+cp -R assets/art game/assets/
+test -s game/assets/art/landscapes.png
 magick install/icon.png -define icon:auto-resize=256,128,64,48,32,16 game/globe.ico
 printf '1 ICON "game/globe.ico"\n' > globe.rc
 windres globe.rc -O coff -o globe.res

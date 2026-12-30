@@ -72,12 +72,13 @@ void WorldTiles::invalidateSelection(const Planet& p, int id) {
             valid.reset(i);
 }
 std::span<const MapRect> WorldTiles::update(const Planet& p, int mode, int focus, const Camera& cam,
-                                            vec2 viewport, std::span<std::uint8_t> rgba, bool changed) {
+                                            vec2 viewport, std::span<std::uint8_t> rgba, bool changed,
+                                            Strategy::SupplyProfile forecast) {
     if (p.cells.size() != Planet::size || rgba.size() != 4 * Planet::size || focus < -1 ||
         focus >= Planet::size)
         throw std::invalid_argument("Invalid world texture input");
     patches.clear();
-    if (changed || layer != mode)
+    if (changed || layer != mode || (mode == 5 && forecast != supply))
         valid.reset();
     else if (selected != focus) {
         invalidateSelection(p, selected);
@@ -86,7 +87,10 @@ std::span<const MapRect> WorldTiles::update(const Planet& p, int mode, int focus
                (center == cam.center && screen == viewport && altitude == cam.altitude &&
                 focal == cam.focal && out == cam.out && east == cam.east && north == cam.north))
         return {};
+    if (mode <= 1 && detail.empty())
+        detail.resize(Planet::size * 4);
     layer = mode;
+    supply = forecast;
     selected = focus;
     center = cam.center;
     screen = viewport;
@@ -115,7 +119,8 @@ std::span<const MapRect> WorldTiles::update(const Planet& p, int mode, int focus
         if (valid[i] || !view.intersects(bounds[i]))
             continue;
         MapRect rect{(i % columns) * side, (i / columns) * side, side, side};
-        membership[i] = paintRect(p, layer, rgba, focus, rect);
+        membership[i] = paintRect(p, layer, rgba, focus, rect,
+                                  layer <= 1 ? std::span<uint8_t>(detail) : std::span<uint8_t>{}, supply);
         valid.set(i);
         if (!patches.empty() && patches.back().y == rect.y && patches.back().x + patches.back().w == rect.x)
             patches.back().w += side;

@@ -119,9 +119,10 @@ void paintWorld(const Planet& world, int layer, std::span<std::uint8_t> rgba, in
     paintRect(world, layer, rgba, selected, {0, 0, Planet::w, Planet::h});
 }
 std::uint64_t paintRect(const Planet& world, int layer, std::span<std::uint8_t> rgba, int selected,
-                        MapRect rect) {
+                        MapRect rect, std::span<std::uint8_t> features, Strategy::SupplyProfile supply) {
     constexpr int w = Planet::w, h = Planet::h, count = w * h;
-    if (world.cells.size() != count || rgba.size() < 4 * count)
+    if (world.cells.size() != count || rgba.size() < 4 * count ||
+        (!features.empty() && features.size() != 4 * count))
         throw std::invalid_argument("World texture requires a complete 512 x 256 RGBA grid");
     if (rect.x < 0 || rect.y < 0 || rect.w < 1 || rect.h < 1 || rect.w > w - rect.x || rect.h > h - rect.y)
         throw std::invalid_argument("Invalid map bounds");
@@ -140,18 +141,38 @@ std::uint64_t paintRect(const Planet& world, int layer, std::span<std::uint8_t> 
             int a = (y & 1) ? x : west, b = (y & 1) ? east : x;
             int neighbors[]{row + west, row + east, up + a, up + b, down + a, down + b};
             int coast = 0;
-            int borders = 0;
-            bool province = false, frontier = false;
+            int borders = 0, coastMask = 0, frontierMask = 0, channels = 0;
+            int flow = c.river;
+            bool province = false;
             for (int edge = 0; edge < 6; ++edge) {
+                // A clamped polar elevation sample is not a map neighbour.
+                if ((y == 0 && (edge == 2 || edge == 3)) || (y == h - 1 && edge >= 4))
+                    continue;
                 const auto& n = cells[neighbors[edge]];
                 if (n.region != c.region)
                     borders |= 1 << edge;
-                if (n.land() != c.land())
+                if (n.land() != c.land()) {
                     ++coast;
-                else {
+                    coastMask |= 1 << edge;
+                } else {
                     province |= n.region != c.region;
-                    frontier |= n.owner != c.owner;
+                    if (c.owner != n.owner)
+                        frontierMask |= 1 << edge;
                 }
+                // Encode both ends of a river so adjacent cells meet at
+                // the same edge midpoint. Never connect across a pole.
+                if (!features.empty()) {
+                    if ((c.river && c.downstream == neighbors[edge]) || (n.river && n.downstream == i)) {
+                        channels |= 1 << edge;
+                        flow = std::max<int>(flow, n.river);
+                    }
+                }
+            }
+            if (!features.empty()) {
+                features[4 * i] = frontierMask | ((c.owner >= 0) << 6) | (int(c.farm) << 7);
+                features[4 * i + 1] = coastMask | (int(c.road) << 6) | (int(c.settled) << 7);
+                features[4 * i + 2] = channels | (std::min(3, flow / 25) << 6);
+                features[4 * i + 3] = c.forest;
             }
             int z = c.elevation - world.seaLevel;
             float dx = cells[row + east].elevation - cells[row + west].elevation;
@@ -162,11 +183,11 @@ std::uint64_t paintRect(const Planet& world, int layer, std::span<std::uint8_t> 
             Tone color = c.land() ? ground(c, z) : water(-z);
             float relief = c.land() ? 1.f : .43f;
             if (layer == 1 && c.land()) {
-                color = blend(color, countryTint(world.emblem(c.owner)) >> 8, c.owner < 0 ? .61f : .80f);
-                color = blend(color, 0xc89055, c.owner < 0 ? .12f : .08f);
-                if (province)
-                    color = blend(color, frontier ? 0x192535 : 0xf8e8be, frontier ? .28f : .05f);
-                relief = .5f;
+                // Use a restrained paper wash on unclaimed land. Borders
+                // are drawn at print width by the shader, not whole hexes.
+                color = blend(color, countryTint(world.emblem(c.owner)) >> 8, c.owner < 0 ? .69f : .86f);
+                color = blend(color, c.owner < 0 ? 0xc6975b : 0xc48e45, c.owner < 0 ? .11f : .075f);
+                relief = .39f;
             } else if (layer == 2) {
                 color = climate(c);
                 relief = .32f;
@@ -176,6 +197,15 @@ std::uint64_t paintRect(const Planet& world, int layer, std::span<std::uint8_t> 
                 else if (c.resource == Planet::Resource::Fish)
                     color = blend(color, 0x329ed0, .66f);
                 relief = .52f;
+            } else if (layer == 5) {
+                int percent = supply.at(c);
+                color = percent < 25   ? blend(0x781c32, 0xc44834, percent / 25.f)
+                        : percent < 60 ? blend(0xc44834, 0xe4ac4e, (percent - 25) / 35.f)
+                        : percent < 82 ? blend(0xe4ac4e, 0x679f6c, (percent - 60) / 22.f)
+                                       : blend(0x679f6c, 0x40b8a6, (percent - 82) / 18.f);
+                if (!c.land())
+                    color = blend(color, water(-z), .76f);
+                relief = .38f;
             } else if (layer == 4) {
                 color = c.land() ? society(c) : color * .67f;
                 relief = .38f;
@@ -183,15 +213,15 @@ std::uint64_t paintRect(const Planet& world, int layer, std::span<std::uint8_t> 
             color = color * (1.f + slope * relief);
             if (coast && !c.land())
                 color = blend(color, layer == 2 ? 0x11283f : 0x72d9c8, std::min(.51f, .16f + .07f * coast));
-            if (c.river && layer != 2)
+            if (c.river && layer > 2 && layer != 5)
                 color =
                     blend(color, 0x48bfd6, layer == 0 ? .23f + .0055f * c.river : .08f + .0022f * c.river);
             if (c.road && layer != 2)
-                color = blend(color, 0xffb856, layer == 1 || layer == 4 ? .32f : .16f);
+                color = blend(color, 0xffb856, layer == 4 ? .32f : .065f);
             if (layer == 1 && c.region == focus && focus >= 0)
-                color = blend(color, 0xffe6a3, province || coast ? .48f : .14f);
+                color = blend(color, 0xffe6a3, province || coast ? .22f : .12f);
             if (i == selected)
-                color = 0xfff7ce;
+                color = blend(color, 0xfff7ce, layer == 1 ? .29f : .49f);
             rgba[4 * i] = channel(color.r);
             rgba[4 * i + 1] = channel(color.g);
             rgba[4 * i + 2] = channel(color.b);

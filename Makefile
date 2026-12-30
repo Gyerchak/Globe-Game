@@ -62,7 +62,7 @@ assets/earth/detail.pack: assets/earth/detail.bin | .obj/detail-tool
 verify-detail: .obj/detail-tool .obj/detail-tests
 	.obj/detail-tool verify assets/earth/detail.bin assets/earth/detail.pack
 	.obj/detail-tests assets/earth/detail.bin assets/earth/detail.pack
-.obj/tile-tests: tests/tiles.cpp src/world_tiles.cpp src/world_map.cpp src/world_tiles.hpp src/world_map.hpp src/planet.hpp src/map.hpp .obj/planet.o
+.obj/tile-tests: tests/tiles.cpp src/strategy.hpp src/world_tiles.cpp src/world_map.cpp src/world_tiles.hpp src/world_map.hpp src/planet.hpp src/map.hpp .obj/planet.o
 	@mkdir -p $(@D)
 	$(CXX) -Isrc $(CXXFLAGS) -UNDEBUG $(filter %.cpp %.o,$^) -o $@
 .obj/survey-tests: tests/survey.cpp src/map.hpp

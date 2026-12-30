@@ -123,7 +123,9 @@ void App::home() {
     }
     editor.reset();
     sim = nullptr;
+    supplyLayer = false;
     offlineWorld.reset();
+    overviewDirty = true;
     leaveRoom();
     mode = Mode::Title;
     panel = Panel::None;
@@ -239,6 +241,11 @@ void App::key(SDL_Keycode k) {
         diagnostics = !diagnostics;
         return;
     }
+    if (panel == Panel::Lineage) {
+        if (k == SDLK_ESCAPE || k == SDLK_TAB)
+            panel = Panel::None;
+        return;
+    }
     if (panel == Panel::Create || panel == Panel::WorldMenu || panel == Panel::Census) {
         if (k == SDLK_ESCAPE || (k == SDLK_TAB && panel == Panel::Census))
             panel = Panel::None;
@@ -328,7 +335,12 @@ void App::key(SDL_Keycode k) {
             else
                 grid = !grid;
         }
+        if (k == SDLK_N)
+            labels = !labels;
+        if (k == SDLK_T)
+            routes = !routes;
         if (k == SDLK_G) {
+            supplyLayer = false;
             sim->layer = (sim->layer + 1) % 5;
             sim->dirty = sim->changed = true;
         }
@@ -761,11 +773,33 @@ void App::frame(float dt, const string& shot) {
         if (offlineWorld && !borderDraft && sim->changed && sim->planet.ticks &&
             SDL_GetTicks() >= checkpointAfter)
             checkpoint();
+        // Selection and the weather clock do not change the political atlas.
+        // Capitals, conquest, founding edits and AI expansion do.
+        if (sim->dirty && sim->grand() && !borderDraft) {
+            auto& p = sim->planet;
+            if (overviewOwners.size() != p.centers.size()) {
+                overviewDirty = true;
+                overviewOwners.resize(p.centers.size());
+            }
+            for (size_t i = 0; i < p.centers.size(); ++i) {
+                int id = p.emblem(p.cells[p.centers[i]].owner);
+                if (overviewOwners[i] != id) {
+                    overviewDirty = true;
+                    overviewOwners[i] = id;
+                }
+            }
+        }
+        if (overviewDirty && sim->grand() && !borderDraft && !hidden && grid != 2) {
+            gpu.putOverview(sim->planet);
+            overviewDirty = false;
+        }
         auto view = cam;
         view.center += inset;
-        auto patches =
-            tiles.update(sim->planet, sim->layer, sim->selected, view, canvas, sim->pixels, sim->dirty);
-        gpu.putMap(sim->pixels, patches);
+        auto& forces = sim->strategy;
+        auto forecast = forces.supplyProfile(forces.formation(forces.selectedForce), true);
+        auto patches = tiles.update(sim->planet, logisticsMap() ? 5 : sim->layer, sim->selected, view, canvas,
+                                    sim->pixels, sim->dirty, forecast);
+        gpu.putMap(sim->pixels, patches, tiles.features());
         sim->dirty = false;
     }
     Scene scene{};
@@ -774,10 +808,11 @@ void App::frame(float dt, const string& shot) {
     scene.display = {sim          ? 3
                      : layer == 3 ? 4
                                   : layer,
-                     grid, relief, sim && !editor ? sim->layer + (sim->earth ? 8 : 0) : 0};
+                     grid, relief,
+                     sim && !editor ? (logisticsMap() ? 5 : sim->layer) + (sim->earth ? 8 : 0) : 0};
     scene.east = {cam.east, 0};
     scene.north = {cam.north, 0};
-    scene.outward = {cam.out, 0};
+    scene.outward = {cam.out, sim && !editor && !logisticsMap() && sim->layer <= 1 ? 1.f : 0.f};
     scene.east.w = scene.north.w = -1;
     if (grid == 2 && sim && sim->earth && !editor && !borderDraft) {
         auto hex = Hex::at(surveyed());
@@ -820,7 +855,9 @@ void App::frame(float dt, const string& shot) {
             toolbar();
         }
     }
-    if (panel == Panel::Census)
+    if (panel == Panel::Lineage)
+        lineage();
+    else if (panel == Panel::Census)
         census();
     else if (panel == Panel::Create || panel == Panel::WorldMenu)
         worldDialog();

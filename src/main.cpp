@@ -13,6 +13,42 @@
 namespace globe {
 using Clock = std::chrono::steady_clock;
 void App::sample(string_view view) {
+    if (view == "lineage" || view == "industry" || view == "towns" || view == "goods" || view == "assembly" ||
+        view == "columns" || view == "logistics") {
+        useEarth = true;
+        openingYear = (view == "columns" || view == "logistics") ? 1936 : view == "industry" ? 1836 : 1444;
+        createWorld();
+        if (!sim)
+            throw std::runtime_error("Campaign setup failed");
+        if (view == "lineage") {
+            desk = 3;
+            sim->select(sim->planet.countries[1].capital);
+            sim->decree(Sandbox::Office::Court, 0);
+            kinSelection = 2;
+            panel = Panel::Lineage;
+        } else if (view == "goods") {
+            desk = -1;
+            sim->layer = 3;
+        } else if (view == "columns" || view == "logistics") {
+            for (int i = 0; i < 3; i++) {
+                sim->command(Strategy::Command::Recruit);
+                for (int j = 0; j < i; ++j)
+                    sim->command(Strategy::Command::Refit);
+                sim->command(Strategy::Command::Next);
+                sim->step(Planet::month * 2);
+            }
+            desk = 5;
+            supplyLayer = view == "logistics";
+        } else {
+            sim->apply(Planet::Action::Farm);
+            sim->apply(Planet::Action::School);
+            sim->step(Planet::month * 3);
+            desk = view == "assembly" ? 2 : 0;
+            cam.altitude = cam.target = .44f;
+        }
+        noticeUntil = 0;
+        return;
+    }
     if (view == "winds" || view == "currents" || view == "migration" || view == "watershed") {
         useEarth = true;
         createWorld();
@@ -489,6 +525,13 @@ void App::smoke() {
     tab(3);
     press(240, 527);
     require(sim->dynasty.courts[0].focus == 1, "court focus");
+    press(160, 570);
+    require(panel == Panel::Lineage && kinSelection == 2, "inspect heir");
+    press((width - 1080) * .5f + 159, (height - 656) * .5f + 194);
+    require(kinSelection == 0, "select sovereign");
+    key(SDLK_ESCAPE);
+    frame(.016f);
+    require(panel == Panel::None && desk == 3, "leave family tree");
     tab(5);
     press(88, 361);
     require(sim->strategy.strength() == 24, "raise troops via military desk");
@@ -501,9 +544,18 @@ void App::smoke() {
     tab(8);
     press(99, 457);
     require(sim->treasury.tax == 2, "tax policy");
+    int heldCell = sim->selected;
+    press(width - 219 + 197 * .75f, height - 201 + 49);
+    require(std::abs(cam.lon - 90) < .1f && std::abs(cam.lat) < .1f && sim->selected == heldCell,
+            "navigate without issuing an order");
     home();
     sample("corps");
     frame(.016f);
+    press(185, 607);
+    require(logisticsMap(), "supply map");
+    frame(.016f);
+    press(width * .5f - 322 + 106 + 44, height - 46);
+    require(!logisticsMap() && sim->layer == 1, "restore political layer");
     press(82, 443);
     require(sim->strategy.selectedForce == 1 && sim->strategy.army.model == 2, "armour and multiple corps");
     home();
@@ -563,11 +615,11 @@ std::filesystem::path gamePaths(bool test) {
     std::string expected(version), current;
     SDL_free(version);
     std::getline(std::ifstream(data / ".data/installed"), current);
-    constexpr const char* files[] = {".data/earth.map",          ".shaders/planet.frag.spv",
-                                     ".shaders/planet.vert.spv", ".shaders/ui.frag.spv",
-                                     ".shaders/ui.vert.spv",     "assets/fonts/Regular.ttf",
-                                     "assets/fonts/Bold.ttf",    "assets/fonts/Serif.ttf",
-                                     "assets/fonts/Mono.ttf",    ".data/installed"};
+    constexpr const char* files[] = {
+        ".data/earth.map",           ".shaders/planet.frag.spv", ".shaders/planet.vert.spv",
+        ".shaders/ui.frag.spv",      ".shaders/ui.vert.spv",     "assets/fonts/Regular.ttf",
+        "assets/fonts/Bold.ttf",     "assets/fonts/Serif.ttf",   "assets/fonts/Mono.ttf",
+        "assets/art/landscapes.png", ".data/installed"};
     if (current != expected ||
         std::ranges::any_of(files, [&](auto name) { return !fs::exists(data / name); })) {
         for (auto name : files)

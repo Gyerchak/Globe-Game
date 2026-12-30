@@ -71,6 +71,22 @@ vec3 provinceGrid(vec2 uv,vec3 col){
     if(all(equal(idx,ivec2(east.w,north.w))))tint=.48;
     return mix(col,c,visible*(tint+.38*(1.-smoothstep(0.,pixel*1.35,edge))));
 }
+// Render a river from its actual six-neighbor drainage graph. Bend each
+// arm between centre and edge, keeping both endpoints fixed across tiles.
+float riverDistance(vec2 q,int mask,float seed){
+    const vec2 axis[6]=vec2[](vec2(-1,0),vec2(1,0),vec2(-.5,-.8660254),vec2(.5,-.8660254),
+                           vec2(-.5,.8660254),vec2(.5,.8660254));
+    float nearest=1.;
+    for(int k=0;k<6;k++){
+        if((mask&(1<<k))==0)continue;
+        vec2 d=axis[k];
+        float f=clamp(dot(q,d)*2.,0.,1.);
+        float arc=f*(1.-f)*(.23+.09*seed)*(f-.45+seed*.37);
+        vec2 v=q-d*(.5*f)-vec2(-d.y,d.x)*arc;
+        nearest=min(nearest,dot(v,v));
+    }
+    return sqrt(nearest);
+}
 void main() {
     vec2 pos=gl_FragCoord.xy*screen.xy/screen.zw;
     vec2 delta=(pos-lens.xy)*vec2(1.,-1.);
@@ -98,7 +114,7 @@ void main() {
     }
     if(display.x==3.){
         // The odd-row hex centers match the simulation's six-neighbor graph.
-        vec2 dims=vec2(textureSize(zones,0)), st=uv*dims;
+        vec2 dims=vec2(textureSize(zones,0))*vec2(1.,.5),st=uv*dims;
         // Only the two rows bracketing the sample can win. The closest
         // centre on either row is at most half a cell away in longitude.
         vec2 rows=clamp(floor(st.y-.5)+vec2(0.,1.),0.,dims.y-1.);
@@ -121,7 +137,8 @@ void main() {
         vec4 cell=texelFetch(zones,id,0);
         float closeup=1.-smoothstep(.52,1.8,alt);
         vec3 col=cell.rgb;
-        if(closeup<1.)col=mix(textureLod(zones,uv,0).rgb,col,closeup);
+        vec2 colourUV=vec2(uv.x,.5*clamp(uv.y,.5/dims.y,1.-.5/dims.y));
+        if(closeup<1.)col=mix(textureLod(zones,colourUV,0).rgb,col,closeup);
         float grain=noise(uv*vec2(2671.,1340.))*.65+noise(uv*vec2(5132.,2566.))*.35;
         col+=(grain-.5)*.05;
         bool realms=display.w==1.||display.w==9.;
@@ -145,7 +162,10 @@ void main() {
                 // strategic hex grid even when the two coast resolutions disagree.
                 float coast=mix(earth.b,step(.5,cell.a),closeup);
                 float showSurvey=display.y==2.?1.-smoothstep(.17,.55,alt):0.;
-                vec3 sea=mix(vec3(.026,.13,.224),vec3(.09,.45,.53),exp(-earth.g*5.));
+                float shelf=exp(-earth.g*4.4);
+                vec3 sea=mix(vec3(.033,.122,.216),vec3(.10,.395,.472),shelf);
+                sea=mix(sea, vec3(.24,.56,.58),.50*smoothstep(.72,1.,shelf));
+                sea+=(grain-.5)*vec3(.025,.037,.046);
                 if(showSurvey>0.) {
                     float fine=earth.b;
                     float h=earth.r;
@@ -173,24 +193,68 @@ void main() {
                 }
                 col=mix(sea,col,coast);
             }
-            col*=1.+clamp(grad*display.z,-.37,.37);
+            col*=1.+clamp(grad*display.z,-.33,realms?.225:.37);
         }
-        if(realms) {
-            // Draw the nearest hex edge only when the adjacent province differs.
-            vec2 delta=(st-closest)*vec2(1.,.8660254);
+        if(outward.w>0.) {
+            // Persistent second plane is edge metadata; never linearly filter it.
+            ivec4 marks=ivec4(round(texelFetch(zones,id+ivec2(0,int(dims.y)),0)*255.));
+            vec2 offset=(st-closest)*vec2(1.,.8660254);
             bool diagonal=local.x<1.7320508*local.y;
-            int side=(diagonal?(delta.y>0.?4:2):0)+(delta.x>0.?1:0);
-            int packedEdges=int(round(cell.a*255.));
-            if((packedEdges&(1<<side))!=0) {
-                bool picked=(packedEdges&64)!=0;
-                float weight=picked?2.45:1.15;
-                float stroke=1.-smoothstep(.0,px*weight,border);
-                vec3 pen=picked?vec3(1.,.94,.62):vec3(.11,.12,.15);
-                float inkWeight=packedEdges<128?.20:picked?1.:.60;
-                col=mix(col,pen,stroke*inkWeight*(1.-smoothstep(.13,.5,px)));
+            int side=(diagonal?(offset.y>0.?4:2):0)+(offset.x>0.?1:0);
+            int bit=1<<side;
+            int edges=int(round(cell.a*255.));
+            bool land=edges>=128;
+            bool seaEdge=(marks.g&bit)!=0;
+            bool international=(marks.r&bit)!=0;
+            bool picked=realms && (edges&64)!=0;
+            float lodFade=1.-smoothstep(.12,.48,px);
+            float cartography=(display.y==2. && display.w>=8.)?smoothstep(.12,.45,alt):1.;
+            float d=border/px;
+            if(land){
+                if((marks.r&128)!=0 && px<.09 && display.y!=2.){
+                    float strip=fract(dot(st,vec2(9.,6.)));
+                    float furrow=(1.-smoothstep(.04,.18,abs(strip-.5)))*(1.-smoothstep(.016,.09,px));
+                    col=mix(col,vec3(.82,.59,.22),.27*furrow);
+                }
+                // Follow actual vegetation density, keeping political hues dominant.
+                col*=1.+(grain-.48)*float(marks.a)*.0014*cartography;
+            }else{
+                float latline=gridLine(uv*vec2(24.,12.),1.);
+                col+=latline*vec3(.034,.046,.048);
+                float hatching=sin((st.x+st.y*.26)*19.+grain*3.);
+                col+=.012*hatching*(1.-smoothstep(.055,.15,px));
             }
-            col+=(grain-.5)*.043;
-            if(packedEdges<128) col+=.036*gridLine(uv*vec2(24.,12.),1.);
+            if((marks.b&63)!=0 && px<.17 && cartography>0.){
+                float flow=float(marks.b>>6);
+                float river=riverDistance(offset,marks.b&63,hash(closest)-.5);
+                float radius=clamp(px*.65+.003+.002*flow,.005,.056);
+                float a=(1.-smoothstep(.6*radius,radius+px*.65,river))*(1.-smoothstep(.045,.17,px))*cartography;
+                col=mix(col,vec3(.067,.32,.45),a*(realms?.78:.97));
+                col=mix(col,vec3(.30,.70,.79),a*.7*(1.-smoothstep(0.,radius,river)));
+            }
+            if(seaEdge){
+                float shore=lodFade*cartography;
+                if(land)col=mix(col,vec3(.09,.16,.17),shore*.68*(1.-smoothstep(.1,1.3,d)));
+                else{
+                    col=mix(col,vec3(.26,.64,.65),.37*shore*(1.-smoothstep(0.,5.,d)));
+                    col=mix(col,vec3(.98,.91,.68),.84*shore*(1.-smoothstep(.25,1.5,d)));
+                }
+            }
+            if(realms && (edges&bit)!=0 && (!seaEdge||picked)){
+                float strength=lodFade*cartography;
+                if(international || picked){
+                    // Outer shadow, dark keyline and a fine inner light edge.
+                    float wide=(1.-smoothstep(.35,3.8,d))*strength;
+                    float lineWeight=1.-smoothstep(.35,1.45,d);
+                    col=mix(col,vec3(.12,.085,.094),wide*.74);
+                    col=mix(col,vec3(.065,.067,.088),strength*lineWeight);
+                    vec3 accent=picked?vec3(1.,.92,.47):vec3(1.,.865,.57);
+                    float gleam=1.-smoothstep(.26,1.05,abs(d-1.6));
+                    col=mix(col,accent,strength*gleam*(picked?1.:.69));
+                }else {
+                    col=mix(col,vec3(.12,.12,.16),strength*(land?.55:.15)*(1.-smoothstep(.0,1.02,d)));
+                }
+            }
         }
         if(display.y==2. && display.w>=8.)col=provinceGrid(uv,col);
         if(display.y>0.){

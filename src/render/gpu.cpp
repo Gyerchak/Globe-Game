@@ -86,7 +86,7 @@ SDL_GPUGraphicsPipeline* Gpu::pipeline(bool ui) {
         info.entrypoint = entrypoint;
         info.format = shaderFormat;
         info.stage = frag ? SDL_GPU_SHADERSTAGE_FRAGMENT : SDL_GPU_SHADERSTAGE_VERTEX;
-        info.num_samplers = frag ? (ui ? 1 : 4) : 0;
+        info.num_samplers = frag ? (ui ? 3 : 4) : 0;
         info.num_uniform_buffers = frag != ui;
         return check(SDL_CreateGPUShader(dev, &info));
     };
@@ -171,6 +171,25 @@ Gpu::Gpu(SDL_Window* w, Ink& ui, Geography& map, bool debug) : window(w) {
     upload(provinces, map.cells.data(), map.w, map.h, 4);
     hexes = texture(SDL_GPU_TEXTUREFORMAT_R8_UNORM, Hex::stride, Hex::rows);
     upload(hexes, map.land.data(), Hex::stride, Hex::rows, 1);
+    // Each panel samples one of twelve landscape paintings. Artwork is
+    // presentation-only and never enters a save or a network message.
+    {
+        png_image image{};
+        image.version = PNG_IMAGE_VERSION;
+        if (!png_image_begin_read_from_file(&image, "assets/art/landscapes.png"))
+            throw std::runtime_error("Missing or unreadable assets/art/landscapes.png");
+        if (image.width != 1254 || image.height != 1254) {
+            png_image_free(&image);
+            throw std::runtime_error("Unexpected landscape sheet dimensions");
+        }
+        image.format = PNG_FORMAT_RGBA;
+        std::vector<uint8_t> bytes(PNG_IMAGE_SIZE(image));
+        if (!png_image_finish_read(&image, nullptr, bytes.data(), 0, nullptr))
+            throw std::runtime_error("Cannot decode the landscape illustrations");
+        landscapes = texture(SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, image.width, image.height);
+        upload(landscapes, bytes.data(), image.width, image.height, 4);
+    }
+    overview = texture(SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, Planet::w / 2, Planet::h / 2);
     glyphs = texture(SDL_GPU_TEXTUREFORMAT_R8_UNORM, ui.side, ui.side);
     upload(glyphs, ui.atlas.data(), ui.side, ui.side, 1);
     ui.atlas.clear();
@@ -271,14 +290,31 @@ bool Gpu::updateDetail(Scene& scene, const Camera& cam) {
     }
     return uploadPatch;
 }
+void Gpu::putOverview(const Planet& p) {
+    constexpr int w = Planet::w / 2, h = Planet::h / 2;
+    std::array<uint8_t, w * h * 4> atlas;
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const auto& c = p.cells[(y * 2 + 1) * Planet::w + x * 2];
+            Color tint =
+                c.land() ? c.owner < 0 ? rgb(0xb9a57a) : countryTint(p.emblem(c.owner)) : rgb(0x15344a);
+            int delta = std::clamp((c.elevation - p.seaLevel) / 4, -15, 22);
+            for (int channel = 0; channel < 3; channel++)
+                atlas[4 * (y * w + x) + channel] =
+                    std::clamp(int((tint >> (24 - 8 * channel)) & 255) + delta, 0, 255);
+            atlas[4 * (y * w + x) + 3] = 255;
+        }
+    upload(overview, atlas.data(), w, h, 4);
+}
 void Gpu::putMap(const std::vector<uint8_t>& pixels) {
     constexpr MapRect all{0, 0, Planet::w, Planet::h};
     putMap(pixels, {&all, 1});
 }
-void Gpu::putMap(const std::vector<uint8_t>& pixels, std::span<const MapRect> patches) {
+void Gpu::putMap(const std::vector<uint8_t>& pixels, std::span<const MapRect> patches,
+                 std::span<const uint8_t> features) {
     if (patches.empty())
         return;
-    if (pixels.size() != Planet::size * 4)
+    if (pixels.size() != Planet::size * 4 || (!features.empty() && features.size() != pixels.size()))
         throw std::runtime_error("Invalid map size");
     Uint32 bytes = 0;
     for (auto r : patches) {
@@ -287,20 +323,27 @@ void Gpu::putMap(const std::vector<uint8_t>& pixels, std::span<const MapRect> pa
             throw std::runtime_error("Invalid upload rectangle");
     }
     if (!simulation)
-        simulation = texture(SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, Planet::w, Planet::h);
+        simulation = texture(SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, Planet::w, Planet::h * 2);
     if (!mapTransfer) {
-        SDL_GPUTransferBufferCreateInfo t{SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, Planet::size * 4, 0};
+        SDL_GPUTransferBufferCreateInfo t{SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, Planet::size * 8, 0};
         mapTransfer = check(SDL_CreateGPUTransferBuffer(dev, &t));
     }
     auto dst = static_cast<uint8_t*>(check(SDL_MapGPUTransferBuffer(dev, mapTransfer, true)));
-    for (auto r : patches) {
-        for (int y = 0; y < r.h; ++y) {
-            std::memcpy(dst, pixels.data() + 4 * ((r.y + y) * Planet::w + r.x), r.w * 4);
-            dst += r.w * 4;
+    mapCopies.clear();
+    auto stage = [&](std::span<const uint8_t> plane, int yOffset) {
+        for (auto r : patches) {
+            for (int y = 0; y < r.h; ++y) {
+                std::memcpy(dst, plane.data() + 4 * ((r.y + y) * Planet::w + r.x), r.w * 4);
+                dst += r.w * 4;
+            }
+            r.y += yOffset;
+            mapCopies.push_back(r);
         }
-    }
+    };
+    stage(pixels, 0);
+    if (!features.empty())
+        stage(features, Planet::h);
     SDL_UnmapGPUTransferBuffer(dev, mapTransfer);
-    mapCopies.assign(patches.begin(), patches.end());
     previous.screen.x = -1;
     reusable = false;
 }
@@ -427,8 +470,8 @@ void Gpu::draw(Scene scene, const Camera& cam, const Ink& ui, const std::string&
         SDL_BindGPUGraphicsPipeline(pass, overlay);
         SDL_GPUBufferBinding vb{vbo, 0};
         SDL_BindGPUVertexBuffers(pass, 0, &vb, 1);
-        SDL_GPUTextureSamplerBinding font{glyphs, linear};
-        SDL_BindGPUFragmentSamplers(pass, 0, &font, 1);
+        SDL_GPUTextureSamplerBinding inks[] = {{glyphs, linear}, {landscapes, linear}, {overview, linear}};
+        SDL_BindGPUFragmentSamplers(pass, 0, inks, 3);
         SDL_PushGPUVertexUniformData(cmd, 0, &scene.screen, sizeof(vec4));
         SDL_DrawGPUPrimitives(pass, ui.vertices.size(), 1, 0, 0);
     }
@@ -486,7 +529,7 @@ Gpu::~Gpu() {
         SDL_ReleaseGPUTexture(dev, background);
     if (simulation)
         SDL_ReleaseGPUTexture(dev, simulation);
-    for (auto tex : {earth, provinces, glyphs, detail, hexes})
+    for (auto tex : {earth, provinces, glyphs, detail, hexes, landscapes, overview})
         SDL_ReleaseGPUTexture(dev, tex);
     for (auto pipe : {globe, overlay})
         SDL_ReleaseGPUGraphicsPipeline(dev, pipe);

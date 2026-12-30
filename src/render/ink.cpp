@@ -63,6 +63,8 @@ Ink::Ink() : atlas(side * side) {
     build(Heading, 3, 26);
     build(Title, 3, 39);
     build(Display, 3, 84);
+    build(Inscription, 3, 17);
+    build(Legend, 3, 21);
     FT_Done_FreeType(lib);
 }
 static unsigned ascii(unsigned char ch) {

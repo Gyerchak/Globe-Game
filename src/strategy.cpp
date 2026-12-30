@@ -483,15 +483,8 @@ void Strategy::operations(Planet& p) {
             event = "Army reached its destination";
         if (grand) {
             const auto& here = p.cells[unit.cell];
-            int need = unit.model * (1 + marching + unit.strength / 50);
-            int issued = std::min(need, materiel);
-            materiel -= issued;
-            bool friendly = here.owner > 0 && (here.owner == pact || here.owner == ally);
-            int base = here.owner == 0 ? 98 : friendly ? 82 : 67;
-            unit.supply =
-                std::clamp(base + 12 * here.road + 15 * here.market - 10 * !here.land() -
-                               12 * (need - issued) - std::max(0, foodPrice - 100) / 3 - discontent / 5,
-                           0, 100);
+            unit.supply = supplyProfile(unit, marching).at(here);
+            materiel -= std::min(equipmentNeed(unit, marching), materiel);
             unit.organization = std::clamp(unit.organization + unit.supply / 5 - 8 - 13 * marching, 10, 100);
             if (unit.fortify)
                 unit.digging = std::min(30, unit.digging + 6 + 4 * (doctrine == 0));
