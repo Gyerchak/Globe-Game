@@ -31,7 +31,7 @@ App::App(SDL_Window* w, bool debug, bool test, net::Path root)
     normalCursor = SDL_GetDefaultCursor();
 }
 App::~App() {
-    if (sim && sim->changed && !quiet)
+    if (offlineWorld && sim->changed && !quiet)
         saveWorld(true);
     if (!quiet)
         settings(true);
@@ -100,7 +100,7 @@ void App::world() {
     wheelAnchor.reset();
 }
 void App::home() {
-    if (sim && sim->changed && !quiet) {
+    if (offlineWorld && sim->changed && !quiet) {
         saveWorld();
         if (sim->changed) {
             sim->planet.speed = 15;
@@ -109,7 +109,8 @@ void App::home() {
         }
     }
     editor.reset();
-    sim.reset();
+    sim = nullptr;
+    offlineWorld.reset();
     leaveRoom();
     mode = Mode::Title;
     panel = Panel::None;
@@ -676,9 +677,9 @@ void App::frame(float dt, const string& shot) {
             brushDirty = false;
         }
     } else if (sim) {
-        if (panel == Panel::None)
+        if (panel == Panel::None && offlineWorld)
             sim->update(dt);
-        if (sim->changed && sim->planet.ticks && SDL_GetTicks() >= checkpointAfter)
+        if (offlineWorld && sim->changed && sim->planet.ticks && SDL_GetTicks() >= checkpointAfter)
             checkpoint();
         if (sim->dirty) {
             paintWorld(sim->planet, sim->layer, sim->pixels, sim->selected);

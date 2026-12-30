@@ -11,7 +11,7 @@ common=(-std=c++23 -O2 -DNDEBUG -DNOMINMAX -DWIN32_LEAN_AND_MEAN -D_WIN32_WINNT=
 network=(-liphlpapi -lws2_32 -ladvapi32)
 g++ "${common[@]}" src/*.cpp src/render/*.cpp globe.res -mwindows -o game/Globe.exe \
     $(pkg-config --cflags --libs sdl3 freetype2 libpng libzmq libsodium) "${network[@]}"
-g++ "${common[@]}" server/main.cpp -o game/GlobeServer.exe \
+g++ "${common[@]}" src/{planet,sandbox,strategy,society,provinces,dynasty,dispatch,academy,treasury}.cpp server/main.cpp -o game/GlobeServer.exe \
     $(pkg-config --cflags --libs libzmq libsodium) "${network[@]}"
 
 # Traverse the PE import tables without launching either program.

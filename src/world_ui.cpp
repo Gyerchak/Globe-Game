@@ -42,7 +42,8 @@ void App::createWorld(bool resume) {
         auto candidate = resume ? Sandbox::restore(storage / "saves/world.sav")
                                 : std::make_unique<Sandbox>(useEarth, newSeed, seaLevel, age, core, radius,
                                                             std::vector<uint8_t>{}, openingYear);
-        sim = std::move(candidate);
+        offlineWorld = std::move(candidate);
+        sim = offlineWorld.get();
     } catch (const std::exception& e) {
         panel = Panel::Create;
         notice = e.what();
@@ -60,10 +61,12 @@ void App::createWorld(bool resume) {
     place(sim->selected);
 }
 void App::checkpoint() {
-    if (!quiet && !editor && sim && sim->changed)
+    if (!quiet && !editor && offlineWorld && sim->changed)
         saveWorld(true);
 }
 void App::saveWorld(bool silent) {
+    if (councilRoom())
+        return message("The server saves the council after every order");
     if (!sim || quiet)
         return;
     checkpointAfter = SDL_GetTicks() + 30000;
@@ -109,6 +112,8 @@ void App::selectCell(vec2 ll, bool center) {
     sound();
 }
 void App::action(Planet::Action order) {
+    if (councilRoom())
+        return councilOrder(int(order));
     auto error = sim->apply(order);
     if (error.empty()) {
         message(format("{}   /   {} gold spent", Planet::name(order), Planet::cost(order)));
@@ -118,6 +123,8 @@ void App::action(Planet::Action order) {
         message(error);
 }
 void App::changeSpeed(int delta) {
+    if (councilRoom())
+        return message("Pass to finish your orders for this month");
     auto& p = sim->planet;
     if (p.ticks >= sim->limit) {
         message("The campaign has ended");
@@ -217,7 +224,9 @@ void App::worldDialog() {
             "Settle an unclaimed province or claim land along your border. Farms support growth.",
             "Build a road from a town to link it to another town. Schools spread knowledge.",
             "Markets increase trade. Income arrives at the start of each month.",
-            "Space starts or pauses time. The speed buttons change how quickly days pass.",
+            councilRoom()
+                ? "Each player has two orders a month. Pass when done. Time advances after every seat passes."
+                : "Space starts or pauses time. The speed buttons change how quickly days pass.",
             "Drag to rotate and pinch or scroll to zoom. Select a tile and press Locate to focus.",
             "Visit a foreign capital to arrange a marriage, sign a pact or declare war."};
         for (int i = 0; i < 7; i++)
@@ -230,10 +239,21 @@ void App::worldDialog() {
                     : "Develop three schools, five markets and six roads within 100 years.",
                 paper);
         ui.text(Body, {l, y + 467},
-                sim->grand() ? "Before your first order, use Countries to choose a different realm. Enter "
-                               "advances one month."
-                             : "Closing this menu resumes the previous clock speed.",
+                councilRoom()  ? "The host saves every order. The council continues while this panel is open."
+                : sim->grand() ? "Before your first order, use Countries to choose a different realm. Enter "
+                                 "advances one month."
+                               : "Closing this menu resumes the previous clock speed.",
                 dim, 0, 0, 670);
+        if (councilRoom()) {
+            button(
+                {l, y + 533, 157, 48}, "Copy invite", [this] { copyInvite(); }, "Share privately", false,
+                bool(server));
+            button(
+                {l + 349, y + 533, 153, 48}, "Leave room", [this] { home(); },
+                server ? "Close this host and leave" : "Disconnect and return to menu");
+            button({l + 514, y + 533, 160, 48}, "Back to map", [this] { panel = Panel::None; }, {}, true);
+            return;
+        }
         button({l, y + 533, 157, 48}, "Save world", [this] {
             saveWorld();
             panel = Panel::None;
@@ -434,7 +454,11 @@ void App::inspectWorld() {
     button(
         {width - 258, height - 70, 111, 42}, "Countries", [this] { panel = Panel::Census; },
         "World ledger   [Tab]");
-    if (s.grand())
+    if (councilRoom()) {
+        button(
+            {width - 138, height - 70, 120, 42}, "Pass month", [this] { advanceMonth(); },
+            "End your orders for this month   [Enter]", true, client->mayAct());
+    } else if (s.grand())
         button(
             {width - 138, height - 70, 120, 42}, "Next month", [this] { advanceMonth(); },
             "Advance one month   [Enter]");

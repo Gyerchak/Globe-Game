@@ -2,13 +2,19 @@
 
 A private campaign supports **2–6 people**. The host can run the game or run a dedicated Linux process without a display, map files or GPU. Each room uses one TCP port. Android and iOS join the same rooms starting with v0.4. Allow local network access when prompted. Keep mobile clients in the foreground or rejoin with their original profile. Use the same game build for every participant.
 
+## Two types of room
+
+**Council** supports two to six people governing one country together. Choose a start date of 1444, 1836 or 1936. Every seat controls Aster on the same generated world with seed 417. This lets a dedicated server reproduce the map without the Earth atlas. Each person can explore independently. Legislation, succession, the budget, the selected military corps and all orders belong to the council. A private game on Earth or an edited world remains solo.
+
+**Age of Sail** is competitive. Players choose different maritime powers, each with its own treasury, ports and goals. Unclaimed powers are run by the computer.
+
 ## Host from the game
 
 1. Run `./Globe --multiplayer` or press **M** at the title screen.
 2. Select **Change address** until you see your LAN or private gaming network address. `127.0.0.1` is for testing on one computer.
-3. Choose **Host new game**. Select **Copy invite** and share the whole invitation privately. Keep this instance running.
+3. Select **Age of Sail** or a **Council** date. Choose **Host new game**. Select **Copy invite** and share the whole invitation privately. Keep this instance running.
 4. Friends choose **Multiplayer → Paste invite and join** or press **Ctrl+V** on the multiplayer screen.
-5. Click an open power. Wait for the whole group to join before everyone clicks **Ready to play**. The campaign starts automatically when at least two people are present and all are ready. Each unclaimed power becomes an AI rival.
+5. Click an open seat. Wait for the whole group to join before everyone clicks **Ready to play**. The campaign starts automatically when at least two people are present and all are ready.
 
 ![Multiplayer lobby with the host and one guest](lobby.png)
 
@@ -41,7 +47,22 @@ The advertised address must be reachable by the players on the selected TCP port
 
 Use **Ctrl+C** for a clean shutdown. Restart with the same room directory to resume. Each directory is locked to one server process. Use a new directory for the next campaign. To host multiple campaigns at once, use different ports and directories.
 
-## How a year works
+## Governing together
+
+Start a dedicated council on the same computer with this command. Change the bind and advertise settings as described above for remote access.
+
+```sh
+./GlobeServer --council 1936 --bind 127.0.0.1 --port 38765 --room rooms/council
+```
+
+The room directory remembers its original game and date, including before anyone marks ready. Use a new directory for a new campaign. Without a date, new rooms use Age of Sail.
+
+- Each seat can give two orders a month. After one successful order control moves to another seat. You can pass early. Once you finish, use **Pass month** or **Enter** on your turn.
+- Passing ends your participation for the current month. The last pass advances the simulation exactly one month. The starting seat rotates. An absent active seat passes after the reconnect grace period if someone is still connected.
+- Use **Almanac** to leave or, as host, to copy the invite. Opening a menu or changing map layers does not pause other players. The terrain editor, switching countries, solo clock and local saves are disabled.
+- The host validates every input. An accepted journal entry carries only a command and a map cell or a pass. Clients check that each update extends the same history before applying new orders. The campaign supports 32,000 successful orders plus up to six pass votes per month. Unchanged rooms acknowledge a heartbeat without resending the full history.
+
+## How an Age of Sail year works
 
 - Each player has two orders. **Space** or **End turn** passes control, forfeiting any unused orders. The first power rotates each year.
 - After every surviving player has passed, the AI powers act and the host resolves annual income, contracts, population and victory. An eliminated player can still watch.
@@ -60,6 +81,6 @@ The invitation contains a server public identity and a private room code. Do not
 
 ## Tests
 
-`make test-server` runs the headless six-client and two-client tests on loopback. They check invalid invitations, occupied seats, ready gating, stale orders, turn rotation, trade consent, shared state, reconnection, exclusive room access and recovery after restarting the host. A six-human simulation also reaches the 1550 deadline.
+`make test-server` runs headless sessions on loopback, including councils of every size from two to six and separate dedicated processes for both game types. They check invalid invitations, occupied seats, ready gating, stale orders, turn rotation, trade consent, shared state, reconnection, exclusive room access and recovery after restarting the host. A six-human simulation also reaches the 1550 deadline.
 
-`./Globe --validate --smoke` runs the Vulkan client with a local host and partner, then checks that the partner's market appears on the player's map. Local tests do not establish reachability from the public internet.
+`./Globe --validate --smoke` runs the Vulkan client with a local host and partner, then checks a trading post in Age of Sail and a school, army, independent map selection and monthly vote in a shared council. Local tests do not establish reachability from the public internet.

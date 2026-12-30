@@ -73,9 +73,13 @@ void App::sample(string_view view) {
             sim->layer = 2;
         if (view != "district")
             world();
-    } else if (view == "lobby" || view == "online")
+    } else if (view == "council" || view == "council-lobby") {
+        hostYear = 1936;
+        demoRoom(view == "council");
+    } else if (view == "lobby" || view == "online") {
+        hostYear = 0;
         demoRoom(view == "online");
-    else if (view == "multiplayer")
+    } else if (view == "multiplayer")
         multiplayer();
     else if (view == "title")
         home();
@@ -261,6 +265,15 @@ void App::smoke() {
     demoRoom(true);
     require(!client->mayAct() && game.ports[13].market == 1, "hosted game turn");
     home();
+    sample("council");
+    require(sim && sim->planet.ticks == Planet::month && !offlineWorld && sim->strategy.strength() == 24,
+            "hosted council");
+    key(SDLK_SPACE);
+    openEditor();
+    require(!editor && sim->planet.speed == 15, "council clock and editor are server-controlled");
+    home();
+    require(!sim && !online(), "council cleanup");
+    hostYear = 0;
 #endif
     showSetup();
     useEarth = false;

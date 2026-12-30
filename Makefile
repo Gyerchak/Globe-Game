@@ -10,9 +10,14 @@ SHADERS := $(patsubst src/shaders/%,.shaders/%.spv,$(wildcard src/shaders/*.vert
 export TMPDIR := $(CURDIR)/.obj
 .PHONY: all test validate test-server
 all: Globe GlobeServer
-SERVER_OBJS := .obj/server.o .obj/server/game.o .obj/server/match.o .obj/server/online.o
+WORLD_MODULES := planet sandbox strategy society provinces dynasty dispatch academy treasury
+WORLD_OBJS := $(addprefix .obj/,$(addsuffix .o,$(WORLD_MODULES)))
+SERVER_OBJS := $(WORLD_OBJS) .obj/server.o .obj/server/game.o .obj/server/match.o .obj/server/online.o
 NET_FLAGS = -Isrc $(shell pkg-config --cflags $(NET))
 NET_LIBS = $(shell pkg-config --libs $(NET)) -pthread
+$(WORLD_OBJS): .obj/%.o: src/%.cpp
+	@mkdir -p $(@D)
+	$(CXX) -Isrc $(CXXFLAGS) -MMD -MP -c $< -o $@
 GlobeServer: $(SERVER_OBJS)
 	$(CXX) $(CXXFLAGS) $^ $(NET_LIBS) -o $@
 .obj/server.o: server/main.cpp
@@ -29,7 +34,7 @@ Globe: $(OBJECTS) $(SHADERS) | .data/earth.map
 .data/earth.map: assets/earth/atlas.png assets/earth/gebco.png assets/earth/land.txt .obj/build-map
 	@mkdir -p $(@D)
 	.obj/build-map
-.obj/build-map: import/cache.cpp src/render/geography.hpp src/map.hpp src/game/game.hpp src/game/game.cpp
+.obj/build-map: import/cache.cpp src/render/geography.hpp src/earth_cache.hpp src/map.hpp src/game/game.hpp src/game/game.cpp
 	@mkdir -p $(@D)
 	$(CXX) -Isrc -std=c++23 -O3 -Wall -Wextra -Wpedantic import/cache.cpp src/game/game.cpp $(shell pkg-config --cflags --libs libpng) -pthread -o $@
 .obj/%.o: src/%.cpp
@@ -49,37 +54,26 @@ validate: $(SHADERS)
 .obj/online-tests: tests/online.cpp $(filter-out .obj/server.o,$(SERVER_OBJS))
 	@mkdir -p $(@D)
 	$(CXX) $(NET_FLAGS) $(CXXFLAGS) $^ $(NET_LIBS) -o $@
-test-server: GlobeServer .obj/online-tests
+.obj/council-tests: tests/council.cpp $(WORLD_OBJS) .obj/server/match.o .obj/server/game.o
+	@mkdir -p $(@D)
+	$(CXX) -Isrc $(CXXFLAGS) -UNDEBUG $^ -o $@
+.obj/council-online-tests: tests/council_online.cpp $(filter-out .obj/server.o,$(SERVER_OBJS))
+	@mkdir -p $(@D)
+	$(CXX) $(NET_FLAGS) $(CXXFLAGS) -UNDEBUG $^ $(NET_LIBS) -o $@
+test-server: GlobeServer .obj/online-tests .obj/council-tests .obj/council-online-tests
+	.obj/council-online-tests .obj
+	.obj/council-tests
 	.obj/online-tests .obj
 	sh tests/dedicated.sh
-WORLD_SOURCES := $(foreach type,planet world_map sandbox strategy society dynasty provinces dispatch academy treasury,src/$(type).cpp src/$(type).hpp) src/render/geography.hpp
-.obj/planet-tests: tests/planet.cpp $(WORLD_SOURCES) | .data/earth.map
+WORLD_CHECKS := planet operations treasury academy dispatch realm dynasty society provinces strategy
+$(addprefix .obj/,$(addsuffix -tests,$(WORLD_CHECKS))): .obj/%-tests: tests/%.cpp $(WORLD_OBJS)
 	@mkdir -p $(@D)
-	$(CXX) -Isrc -std=c++23 -O2 -Wall -Wextra $(filter %.cpp,$^) -o $@
-.obj/operations-tests: tests/operations.cpp src/strategy.cpp src/strategy.hpp src/planet.hpp src/planet.cpp
+	$(CXX) -Isrc $(CXXFLAGS) -UNDEBUG $(filter %.cpp %.o,$^) -o $@
+.obj/planet-tests: src/world_map.cpp src/world_map.hpp | .data/earth.map
+.obj/realm-tests: | .data/earth.map
+.obj/editor-tests: tests/editor.cpp src/editor.cpp src/editor.hpp .obj/planet.o
 	@mkdir -p $(@D)
-	$(CXX) -Isrc -std=c++23 -O2 -Wall -Wextra $(filter %.cpp,$^) -o $@
-.obj/treasury-tests: tests/treasury.cpp src/treasury.cpp src/treasury.hpp src/planet.cpp src/planet.hpp src/provinces.cpp src/provinces.hpp src/society.cpp src/society.hpp src/strategy.hpp
-	@mkdir -p $(@D)
-	$(CXX) -Isrc -std=c++23 -O2 -Wall -Wextra $(filter %.cpp,$^) -o $@
-.obj/academy-tests: tests/academy.cpp src/planet.cpp src/planet.hpp src/provinces.cpp src/provinces.hpp src/society.cpp src/society.hpp src/academy.cpp src/academy.hpp src/strategy.hpp
-	@mkdir -p $(@D)
-	$(CXX) -Isrc -std=c++23 -O2 -Wall -Wextra $(filter %.cpp,$^) -o $@
-.obj/dispatch-tests: tests/dispatch.cpp $(WORLD_SOURCES)
-	@mkdir -p $(@D)
-	$(CXX) -Isrc -std=c++23 -O2 -Wall -Wextra $(filter %.cpp,$^) -o $@
-.obj/realm-tests: tests/realm.cpp $(WORLD_SOURCES) | .data/earth.map
-	@mkdir -p $(@D)
-	$(CXX) -Isrc -std=c++23 -O2 -Wall -Wextra $(filter %.cpp,$^) -o $@
-.obj/dynasty-tests .obj/society-tests .obj/provinces-tests: .obj/%-tests: tests/%.cpp src/%.cpp src/%.hpp src/planet.cpp src/planet.hpp
-	@mkdir -p $(@D)
-	$(CXX) -Isrc -std=c++23 -O2 -Wall -Wextra $(filter %.cpp,$^) -o $@
-.obj/editor-tests: tests/editor.cpp src/editor.cpp src/editor.hpp src/planet.cpp src/planet.hpp
-	@mkdir -p $(@D)
-	$(CXX) -Isrc -std=c++23 -O2 -Wall -Wextra $(filter %.cpp,$^) -o $@
-.obj/strategy-tests: tests/strategy.cpp src/strategy.cpp src/strategy.hpp src/planet.cpp src/planet.hpp
-	@mkdir -p $(@D)
-	$(CXX) -Isrc -std=c++23 -O2 -Wall -Wextra $(filter %.cpp,$^) -o $@
+	$(CXX) -Isrc $(CXXFLAGS) -UNDEBUG $(filter %.cpp %.o,$^) -o $@
 test: validate .obj/treasury-tests .obj/operations-tests .obj/academy-tests .obj/dispatch-tests .obj/realm-tests .obj/dynasty-tests .obj/society-tests .obj/provinces-tests .obj/sim-tests .obj/map-tests .obj/planet-tests .obj/editor-tests .obj/strategy-tests test-server
 	.obj/treasury-tests
 	.obj/operations-tests
@@ -100,7 +94,7 @@ test: validate .obj/treasury-tests .obj/operations-tests .obj/academy-tests .obj
 server-package: build/globe-server-source.tar.gz
 SERVER_FILES := Makefile LICENSE docs/multiplayer.md docs/lobby.png server/main.cpp \
     src/game/game.cpp src/game/game.hpp src/net/match.cpp src/net/match.hpp \
-    src/net/online.cpp src/net/online.hpp tests/online.cpp tests/dedicated.sh
+    src/net/online.cpp src/net/online.hpp tests/online.cpp tests/council.cpp tests/council_online.cpp tests/dedicated.sh src/earth_cache.hpp $(foreach module,$(WORLD_MODULES),src/$(module).cpp src/$(module).hpp)
 build/globe-server-source.tar.gz: $(SERVER_FILES)
 	@mkdir -p $(@D)
 	tar -czf $@ --transform='s,^,globe-server/,' $(SERVER_FILES)

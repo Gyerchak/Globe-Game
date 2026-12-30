@@ -17,7 +17,7 @@ class Host {
     std::unique_ptr<Impl> impl;
 
   public:
-    Host(const std::string& bind, int port, const Path& room);
+    Host(const std::string& bind, int port, const Path& room, int opening = 0);
     ~Host();
     std::string invite(const std::string& address) const;
     int port() const;
@@ -31,7 +31,7 @@ class Client {
   public:
     Client(const std::string& invite, int preferred, const Path& profile);
     ~Client();
-    int seat = -1;
+    int seat = -1, opening = 0;
     unsigned present = 0, ready = 0;
     bool connected = false;
     std::optional<Match> match;

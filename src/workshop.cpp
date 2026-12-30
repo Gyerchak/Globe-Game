@@ -24,6 +24,8 @@ constexpr string_view advice[] = {"Recruit up to 24 people at your town",
                                   "Take an occupied province instead of gold"};
 } // namespace
 void App::openEditor() {
+    if (councilRoom())
+        return message("The terrain editor is for solo worlds");
     if (!sim)
         return;
     sim->planet.speed = 15;
@@ -46,7 +48,8 @@ void App::buildMap() {
         auto& p = sim->planet;
         auto candidate = std::make_unique<Sandbox>(false, p.seed, editor->seaLevel, p.age, p.core, p.radius,
                                                    editor->heights, sim->opening);
-        sim = std::move(candidate);
+        offlineWorld = std::move(candidate);
+        sim = offlineWorld.get();
         editor.reset();
         painting = false;
         grid = 0;
@@ -155,6 +158,8 @@ void App::editorUI() {
     }
 }
 void App::command(Strategy::Command order) {
+    if (councilRoom())
+        return councilOrder(8 + int(order));
     auto error = sim->command(order);
     if (error.empty()) {
         message(sim->strategy.event);
@@ -257,28 +262,39 @@ void App::census() {
     float w = 992, h = 641, x = (width - w) * .5f, y = (height - h) * .5f;
     panelBox({x, y, w, h});
     ui.compass({x + 47, y + 44}, 23, gold);
-    ui.text(Heading, {x + 88, y + 43}, "Countries");
+    bool final = sim->grand() && p.ticks >= sim->limit;
+    ui.text(Heading, {x + 88, y + 43},
+            final ? sim->stats[0].rank == 1 ? "Victory" : "Final standings" : "Countries");
     ui.text(Mono, {x + w - 91, y + 45},
-            format("MONTH {:02}   /   YEAR {:03}     PAUSED", date.month, sim->year()), sea, 1);
+            format("MONTH {:02}   /   YEAR {:03}     {}", date.month, sim->year(),
+                   final           ? "ENDED"
+                   : councilRoom() ? "COUNCIL"
+                                   : "PAUSED"),
+            sea, 1);
     button({x + w - 70, y + 24, 39, 39}, "X", [this] { panel = Panel::None; });
     ui.rect({x + 34, y + 84, w - 68, 1}, lineColor);
     ui.text(
         Body, {x + 34, y + 113},
-        sim->canChoose()
+        sim->canChoose() && !councilRoom()
             ? "Visit a capital, then select Rule here to change sides before your first order or clock tick."
+        : sim->grand()
+            ? "Score measures population, provinces, trade, knowledge and wellbeing. Lead in 2036 to win."
             : "Choose a country to visit its capital. Trade is the total volume carried by all its road "
               "links.",
         dim);
-    const char* titles[] = {"Country", "Relations", "Provinces", "People", "Towns",
-                            "Markets", "Schools",   "Knowledge", "Trade",  "Gold"};
-    constexpr float stops[] = {53, 172, 349, 460, 529, 617, 706, 814, 880, 956};
-    for (int i = 0; i < 10; i++)
+    const char* titles[] = {"Country", "Relations", "Provinces", "People", "Towns", "Markets",
+                            "Schools", "Knowledge", "Trade",     "Gold",   "Score"};
+    constexpr float stops[] = {53, 150, 316, 423, 489, 563, 639, 745, 804, 885, 956};
+    for (int i = 0; i < (sim->grand() ? 11 : 10); i++)
         ui.text(Small, {x + stops[i], y + 150}, titles[i], gold, i < 2 ? 0.f : 1.f);
     std::vector<int> order;
     for (int f = 0; f < int(p.countries.size()); f++)
         order.push_back(f);
-    std::stable_sort(order.begin(), order.end(),
-                     [&](int a, int b) { return p.countries[a].population > p.countries[b].population; });
+    std::stable_sort(order.begin(), order.end(), [&](int a, int b) {
+        if (sim->grand() && sim->stats[a].score != sim->stats[b].score)
+            return sim->stats[a].score > sim->stats[b].score;
+        return p.countries[a].population > p.countries[b].population;
+    });
     int pages = (int(order.size()) + 11) / 12;
     countryPage = std::clamp(countryPage, 0, pages - 1);
     int rank = 0;
@@ -304,6 +320,12 @@ void App::census() {
         for (int i = 0; i < 8; i++)
             ui.text(Mono, {x + stops[i + 2], row}, std::to_string(values[i]) + (i == 5 ? "%" : ""),
                     i == 7 ? gold : paper, 1);
+        if (sim->grand()) {
+            ui.text(Bold, {x + stops[10], row}, std::to_string(data.score), sea, 1);
+            if (b.has(mouse))
+                hint = format("People {}   /   Land {}   /   Trade {}   /   Knowledge {}   /   Wellbeing {}",
+                              data.merit[0], data.merit[1], data.merit[2], data.merit[3], data.merit[4]);
+        }
         registerBox(b, [this, id = n.capital] {
             place(id);
             if (sim->grand() && sim->planet.cells[id].owner > 0)
@@ -312,7 +334,9 @@ void App::census() {
         });
     }
     ui.text(Small, {x + 34, y + h - 35},
-            format("RANKED BY POPULATION    /    PAGE {} OF {}", countryPage + 1, pages), dim, 0, 1.3);
+            format("RANKED BY {}    /    PAGE {} OF {}", sim->grand() ? "SCORE" : "POPULATION",
+                   countryPage + 1, pages),
+            dim, 0, 1.3);
     if (pages > 1) {
         button(
             {x + 513, y + h - 58, 108, 40}, "Previous", [this] { --countryPage; }, {}, false,

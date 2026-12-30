@@ -8,7 +8,7 @@ Choose **Grand campaign** or press **Enter**. Begin in 1444, 1836 or 1936. Pick 
 
 ![The court and the political map](docs/court.png)
 
-Try building a school at your capital, then forming a cabinet in **Politics**. Teachers gain influence as education spreads. Establish a trade pact to ease migration, marry your heir abroad, or develop the province and tax its surplus. Later, build arsenals and send several corps on planned offensives. Press **Enter** to advance one month, **Space** to play or pause and **Tab** to compare states. The [campaign guide](docs/world.md) explains the choices and [design notes](docs/design-audit.md) trace their origins.
+Try building a school at your capital, then forming a cabinet in **Politics**. Teachers gain influence as education spreads. Establish a trade pact to ease migration, marry your heir abroad, or develop the province and tax its surplus. Later, build arsenals and send several corps on planned offensives. Press **Enter** to advance one month, **Space** to play or pause and **Tab** to compare states. Hold first place at the start of 2036 to win. The [campaign guide](docs/world.md) explains the choices and [design notes](docs/design-audit.md) trace their origins.
 
 ## Age of Sail
 
@@ -29,7 +29,9 @@ See the [campaign rules](src/game/RULES.md) for costs, defenses, contracts, trad
 
 ## Multiplayer
 
-Press **M** at the title screen, choose your LAN or private-network address and select **Host new game**. Share **Copy invite** privately. Friends use **Paste invite and join**. Choose powers and mark ready after everyone joins.
+Press **M**. Choose **Council 1444**, **1836** or **1936** to govern Aster together on a generated planet. Each player takes up to two orders a month. Use **Pass month** when finished. Everyone must pass before time advances. For competitive play, choose **Age of Sail** and take separate maritime powers.
+
+Choose your LAN or private-network address and select **Host new game**. Share **Copy invite** privately. Friends use **Paste invite and join**. Claim a seat and mark ready after everyone joins.
 
 Since v0.4, Android and iOS also include the same private-room multiplayer client as desktop. For mobile play, prefer the dedicated server so phone suspension does not interrupt the room. The separate `GlobeServer` executable runs headlessly. See [hosting, reconnects and turn rules](docs/multiplayer.md) and the [original design checklist](docs/design-audit.md).
 

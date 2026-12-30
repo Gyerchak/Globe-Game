@@ -34,6 +34,16 @@ using Clock = std::chrono::steady_clock;
 using namespace std::chrono_literals;
 constexpr string_view protocol = "GLOBE2";
 constexpr size_t limit = 8192;
+constexpr size_t stateLimit = 512 * 1024 + 1024;
+bool validYear(int year) {
+    return year == 1444 || year == 1836 || year == 1936;
+}
+int lobbyOpening(std::string_view text) {
+    for (int year : {1444, 1836, 1936})
+        if (text == "council " + to_string(year))
+            return year;
+    return 0;
+}
 constexpr auto timeout = 8s;
 constexpr auto grace = 60s;
 bool validHost(string_view host) {
@@ -84,12 +94,12 @@ void storePrivate(const Path& path, string_view data) {
 #ifdef _WIN32
     // A protected DACL grants access to the owner even in a shared room directory.
     PSECURITY_DESCRIPTOR descriptor = nullptr;
-    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(
-            L"D:P(A;;FA;;;OW)", SDDL_REVISION_1, &descriptor, nullptr))
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:P(A;;FA;;;OW)", SDDL_REVISION_1,
+                                                              &descriptor, nullptr))
         throw std::system_error(GetLastError(), std::system_category(), "Private room permissions");
     SECURITY_ATTRIBUTES security{sizeof(SECURITY_ATTRIBUTES), descriptor, FALSE};
-    HANDLE file = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, &security, CREATE_NEW, FILE_ATTRIBUTE_NORMAL,
-                              nullptr);
+    HANDLE file =
+        CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, &security, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
     auto error = GetLastError();
     LocalFree(descriptor);
     if (file == INVALID_HANDLE_VALUE)
@@ -110,9 +120,9 @@ void storePrivate(const Path& path, string_view data) {
 #endif
     std::filesystem::rename(tmp, path);
 }
-string readFile(const Path& path) {
+string readFile(const Path& path, size_t bytes = limit) {
     std::ifstream file(path, std::ios::binary | std::ios::ate);
-    if (!file || file.tellg() <= 0 || file.tellg() > std::streampos(limit))
+    if (!file || file.tellg() <= 0 || file.tellg() > std::streampos(bytes))
         throw std::runtime_error("Unreadable room file");
     string data(size_t(file.tellg()), '\0');
     file.seekg(0);
@@ -144,13 +154,15 @@ struct Socket {
         check(zmq_setsockopt(s, option, &value, sizeof(value)));
     }
     void key(int option, const char* value) { check(zmq_setsockopt(s, option, value, 41)); }
-    explicit Socket(int type) : s(zmq_socket(context.ptr, type)) {
+    std::vector<char> buf;
+    explicit Socket(int type)
+        : s(zmq_socket(context.ptr, type)), buf(type == ZMQ_ROUTER ? limit : stateLimit) {
         if (!s)
             throw std::runtime_error("Cannot create network socket");
         set(ZMQ_LINGER, 0);
         set(ZMQ_SNDHWM, 24);
         set(ZMQ_RCVHWM, 24);
-        set(ZMQ_MAXMSGSIZE, int64_t(limit));
+        set(ZMQ_MAXMSGSIZE, int64_t(buf.size()));
         set(ZMQ_HANDSHAKE_IVL, 5000);
         set(ZMQ_HEARTBEAT_IVL, 2000);
         set(ZMQ_HEARTBEAT_TIMEOUT, 6000);
@@ -162,14 +174,13 @@ struct Socket {
     }
     // A ROUTER receives one opaque routing frame before the application data.
     bool receive(string* route, string& body) {
-        std::array<char, limit> buf;
         int n = 0, more = 0;
         bool valid = true;
         do {
             int len = zmq_recv(s, buf.data(), buf.size(), ZMQ_DONTWAIT);
             if (len < 0)
                 return false;
-            if (size_t(len) > limit)
+            if (size_t(len) > buf.size())
                 valid = false;
             else if (n == 0 && route)
                 route->assign(buf.data(), len);
@@ -192,7 +203,8 @@ struct Lock {
         file = CreateFileW((dir / "server.lock").c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
                            OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
         if (file == INVALID_HANDLE_VALUE)
-            throw std::system_error(GetLastError(), std::system_category(), "Room directory unavailable or already in use");
+            throw std::system_error(GetLastError(), std::system_category(),
+                                    "Room directory unavailable or already in use");
     }
     ~Lock() {
         if (file != INVALID_HANDLE_VALUE)
@@ -221,8 +233,9 @@ std::vector<string> addresses() {
     for (int attempt = 0; attempt < 3; ++attempt) {
         buffer.resize(size);
         auto* list = reinterpret_cast<IP_ADAPTER_ADDRESSES*>(buffer.data());
-        auto result = GetAdaptersAddresses(AF_INET, GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST |
-                                                       GAA_FLAG_SKIP_DNS_SERVER, nullptr, list, &size);
+        auto result = GetAdaptersAddresses(
+            AF_INET, GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER, nullptr,
+            list, &size);
         if (result == ERROR_BUFFER_OVERFLOW)
             continue;
         if (result != NO_ERROR)
@@ -286,6 +299,17 @@ struct Host::Impl {
     int port;
     std::array<Player, 6> players;
     std::optional<Match> match;
+    int opening = 0, encodedRevision = -1;
+    string snapshot;
+    const string& record() {
+        if (!match)
+            snapshot = opening ? "council " + to_string(opening) : "lobby";
+        else if (encodedRevision != match->revision()) {
+            snapshot = match->encode();
+            encodedRevision = match->revision();
+        }
+        return snapshot;
+    }
     Clock::time_point idleSince{};
     unsigned connected() const {
         unsigned bits = 0;
@@ -307,10 +331,10 @@ struct Host::Impl {
         string data = string(protocol) + " " + keys.secret + " " + room;
         for (auto& p : players)
             data += " " + (match && !p.id.empty() ? p.id : "-");
-        storePrivate(file, data + "\n" + (match ? match->encode() : "lobby") + "\n");
+        storePrivate(file, data + "\n" + record() + "\n");
     }
     void restore() {
-        auto data = readFile(file);
+        auto data = readFile(file, stateLimit);
         std::istringstream input(data);
         string version, secret, session;
         if (!(input >> version >> secret >> room) || version != protocol || secret.size() != 40 ||
@@ -333,12 +357,17 @@ struct Host::Impl {
         input.ignore(1);
         if (!std::getline(input, session))
             throw std::runtime_error("Missing campaign journal");
-        if (session != "lobby")
+        opening = lobbyOpening(session);
+        if (!opening && session != "lobby") {
             match = Match::decode(session);
+            opening = match->opening();
+        }
         if (mask != (match ? match->mask() : 0u))
             throw std::runtime_error("Seat mismatch");
     }
-    Impl(const string& bind, int number, const Path& dir) : port(number) {
+    Impl(const string& bind, int number, const Path& dir, int year) : port(number), opening(year) {
+        if (year && !validYear(year))
+            throw std::invalid_argument("Choose 1444, 1836 or 1936");
         if (number < 0 || number > 65535 || !validHost(bind))
             throw std::invalid_argument("Invalid bind address or port");
         if (!dir.empty()) {
@@ -366,7 +395,7 @@ struct Host::Impl {
     }
     void update(int i) {
         reply(players[i].route, "STATE " + to_string(i) + " " + to_string(connected()) + " " +
-                                    to_string(prepared()) + " " + (match ? match->encode() : "lobby"));
+                                    to_string(prepared()) + " " + record());
     }
     void broadcast() {
         for (int i = 0; i < 6; ++i)
@@ -432,8 +461,13 @@ struct Host::Impl {
             return;
         }
         if (cmd == "SYNC") {
+            int rev = -1;
+            unsigned known = 0;
             if (changed)
                 broadcast();
+            else if (match && match->cooperative() && (in >> rev >> known) && rev == match->revision() &&
+                     known == connected())
+                reply(route, "CURRENT " + to_string(rev));
             else
                 update(seat);
             return;
@@ -451,7 +485,7 @@ struct Host::Impl {
             user.ready = value;
             auto mask = connected();
             if (std::popcount(mask) >= 2 && mask == prepared()) {
-                match.emplace(mask);
+                match.emplace(mask, opening);
                 save();
             }
         } else if (cmd == "PLAY" && match) {
@@ -497,7 +531,8 @@ struct Host::Impl {
             broadcast();
     }
 };
-Host::Host(const string& bind, int port, const Path& dir) : impl(std::make_unique<Impl>(bind, port, dir)) {}
+Host::Host(const string& bind, int port, const Path& dir, int opening)
+    : impl(std::make_unique<Impl>(bind, port, dir, opening)) {}
 Host::~Host() = default;
 int Host::port() const {
     return impl->port;
@@ -595,7 +630,9 @@ bool Client::poll() {
     auto now = Clock::now();
     bool changed = false;
     if (now >= io.next) {
-        bool queued = io.send("SYNC");
+        bool queued = io.send(connected && match && match->cooperative() && !io.outstanding
+                                  ? "SYNC " + to_string(match->revision()) + " " + to_string(present)
+                                  : "SYNC");
         io.next = now + (queued ? 1500ms : 150ms);
     }
     string data;
@@ -606,6 +643,10 @@ bool Client::poll() {
             if (seat < 0 && status != "This profile is already connected")
                 io.closed = true;
             changed = true;
+            continue;
+        }
+        if (match && connected && data == "CURRENT " + to_string(match->revision())) {
+            io.response = now;
             continue;
         }
         if (!data.starts_with("STATE "))
@@ -622,21 +663,29 @@ bool Client::poll() {
             throw std::runtime_error("Invalid lobby state");
         input.ignore(1);
         std::getline(input, journal);
-        if (journal != "lobby") {
-            auto game = Match::decode(journal);
-            if (!(game.mask() & (1u << mine)))
-                throw std::runtime_error("Invalid faction assignment");
-            if (!match || game.revision() != match->revision())
+        int start = lobbyOpening(journal);
+        if (journal != "lobby" && !start) {
+            if (!match) {
+                match = Match::decode(journal);
                 io.outstanding = false;
-            match = std::move(game);
-        } else
-            match.reset();
+            } else if (match->update(journal))
+                io.outstanding = false;
+            if (!(match->mask() & (1u << mine)))
+                throw std::runtime_error("Invalid faction assignment");
+            opening = match->opening();
+        } else {
+            if (match)
+                throw std::runtime_error("Room returned to lobby");
+            opening = start;
+        }
         io.lastState = data;
         seat = mine;
         present = mask;
         ready = rdy;
         connected = true;
-        status = match ? "Connected" : "Choose a power and mark ready";
+        status = match     ? "Connected"
+                 : opening ? "Council of Aster, " + to_string(opening) + "   /   Choose a seat and mark ready"
+                           : "Choose a power and mark ready";
         changed = true;
     }
     if (!io.closed && now - io.response > timeout && (connected || status == "Connecting...")) {

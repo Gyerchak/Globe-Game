@@ -8,6 +8,10 @@ Choose **Grand campaign** or press **Enter** at the title screen. Crowns & Count
 
 Crossing 1836 or 1936 in play unlocks the new military choices. You still need to fund research and build arsenals. These dates are gameplay milestones, not historical starting borders.
 
+**Victory.** Open Countries to see the rankings. Population, territory and trade each earn up to 100 points relative to the world leader in that category. Resident-weighted knowledge and wellbeing each add up to 100 more. The highest total on 1 January 2036 wins. Tied leaders share first place. The charter is an intermediate goal.
+
+**Hosted councils.** In Multiplayer, choose a Council year to share a generated world with other players. See [turns and server setup](multiplayer.md). This guide describes the solo clock and save slot.
+
 ## Start a world
 
 - **Earth** samples the prepared Earth atlas at the centers of the simulation cells. Changing the seed varies climate and settlement placement while preserving Earth's initial elevation.

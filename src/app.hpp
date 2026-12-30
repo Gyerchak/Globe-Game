@@ -56,7 +56,11 @@ class App {
     net::Path lastRoom;
     int onlineRevision = -1;
     bool lastInvite = false, savedLink = false;
-    std::unique_ptr<Sandbox> sim;
+    std::unique_ptr<Sandbox> offlineWorld;
+    Sandbox* sim = nullptr; // offlineWorld, or the connected client's embedded replica
+    int hostYear = 0;
+    bool councilRoom() const { return client && client->match && client->match->cooperative(); }
+    void councilOrder(int code);
     int newSeed = 417, seaLevel = 126, age = 50, core = 50, radius = 50;
     bool useEarth = true, canRestore = false;
     int openingYear = 1444, desk = 0, countryPage = 0;

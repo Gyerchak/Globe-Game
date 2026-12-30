@@ -1,5 +1,5 @@
 #include "sandbox.hpp"
-#include "render/geography.hpp"
+#include "earth_cache.hpp"
 #include <array>
 #include <fstream>
 #include <algorithm>
@@ -9,9 +9,13 @@ namespace {
 std::vector<uint8_t> heights() {
     // Only read one row per simulation latitude. The cached atlas counts
     // mixed coast texels separately from their averaged height code.
-    std::ifstream in(Geography::path, std::ios::binary);
-    constexpr auto w = Geography::atlasW, h = Geography::atlasH;
-    constexpr size_t offset = Geography::length - w * h * 4;
+    std::ifstream in(EarthCache::path, std::ios::binary);
+    constexpr auto w = EarthCache::atlasW, h = EarthCache::atlasH;
+    in.seekg(0, std::ios::end);
+    auto end = in.tellg();
+    if (end < std::streampos(w * h * 4))
+        throw std::runtime_error("Earth cache missing");
+    auto offset = std::streamoff(end) - w * h * 4;
     std::array<uint8_t, w * 4> row;
     std::vector<uint8_t> result(Planet::size);
     for (int y = 0; y < Planet::h; y++) {
@@ -82,6 +86,28 @@ void Sandbox::measure() {
     }
     for (auto& r : planet.routes)
         progress[2] += planet.cells[r.from].owner == 0;
+    if (!grand())
+        return;
+    // A broad country is only one possible route to first place. Relative
+    // output and reach use the same scale as wellbeing and education.
+    int population = 1, trade = 1, territory = 1;
+    for (size_t i = 0; i < stats.size(); ++i) {
+        population = std::max(population, planet.countries[i].population);
+        trade = std::max(trade, planet.countries[i].trade);
+        territory = std::max(territory, stats[i].regions);
+    }
+    for (size_t i = 0; i < stats.size(); ++i) {
+        const auto& country = planet.countries[i];
+        auto& data = stats[i];
+        data.merit = {int(100LL * country.population / population), 100 * data.regions / territory,
+                      int(100LL * country.trade / trade),
+                      int(data.education / std::max(1, country.population)), society.states[i].wellbeing};
+        for (int component : data.merit)
+            data.score += component;
+    }
+    for (auto& nation : stats)
+        nation.rank = 1 + int(std::count_if(stats.begin(), stats.end(),
+                                            [&](const Stats& other) { return other.score > nation.score; }));
 }
 void Sandbox::select(int i) {
     if (i < 0 || i >= Planet::size)

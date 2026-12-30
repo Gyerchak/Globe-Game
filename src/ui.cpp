@@ -74,7 +74,9 @@ void App::title() {
 #ifdef GLOBE_OFFLINE
     button({x, yy, 173, 42}, "Touch controls", [this] { panel = Panel::Help; });
 #else
-    button({x, yy, 173, 42}, "Multiplayer", [this] { multiplayer(); }, "Host or join Age of Sail   [M]");
+    button(
+        {x, yy, 173, 42}, "Multiplayer", [this] { multiplayer(); },
+        "Host or join a council or an Age of Sail room   [M]");
 #endif
     button({x + 184, yy, 173, 42}, "Explore Earth", [this] { atlas(); });
     for (int i = 0; i < 3; i++) {

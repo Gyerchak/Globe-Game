@@ -16,6 +16,7 @@ void ok(const std::string& error) {
         throw std::runtime_error(error);
 }
 void same(const Sandbox& a, const Sandbox& b) {
+    check(a.stats == b.stats, "Rank or resident census differed");
     check(a.planet.cells == b.planet.cells && a.planet.countries == b.planet.countries &&
               a.planet.routes == b.planet.routes,
           "World mismatch");
@@ -118,6 +119,30 @@ void operations() {
     b->step(4 * Planet::month);
     same(a, *b);
 }
+void standings() {
+    auto a = create(1936);
+    auto& p = a.planet;
+    check(p.countries.size() == 24, "Founding nations disappeared");
+    int first = -1;
+    for (int id = 0; id < int(a.stats.size()); ++id) {
+        const auto& score = a.stats[id];
+        check(score.score <= 500 && score.score >= 0 && score.rank > 0, "Scores out of bounds");
+        if (score.rank == 1)
+            first = id;
+        for (auto& other : a.stats)
+            check((score.score > other.score) == (score.rank < other.rank), "Invalid ranking");
+    }
+    check(first >= 0, "No leading state");
+    int flag = p.emblem(first);
+    a.choose(first);
+    check(p.emblem(0) == flag && a.stats.front().rank == 1, "Switching rulers changed scores or flag");
+    p.ticks = a.limit - 1;
+    p.speed = 10;
+    a.step(3 * Planet::month);
+    check(p.ticks == a.limit && p.speed == 15 && !a.issue(0, a.selected).empty(),
+          "Final standings were not locked");
+    check(a.year() == 2036, "Incorrect end year");
+}
 void journals() {
     auto a = create(1836);
     check(a.strategy.slots() == 2, "Industrial start");
@@ -140,5 +165,6 @@ int main() {
     parliament();
     operations();
     journals();
+    standings();
     std::cout << "Realm selection, cabinet, inheritance, combined arms and replay passed\n";
 }

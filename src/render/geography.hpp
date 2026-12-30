@@ -1,9 +1,10 @@
 #pragma once
 #include "../map.hpp"
+#include "../earth_cache.hpp"
 #include "../game/game.hpp"
 #include <cstdint>
 namespace globe {
-struct Geography {
+struct Geography : EarthCache {
     static constexpr int w = 2048, h = 1024;
     struct Cell {
         uint8_t port, sea, land, second;
@@ -19,8 +20,6 @@ struct Geography {
         int y = std::clamp(int((.5f - ll.y / 180) * reliefH), 0, reliefH - 1);
         return int(relief[y * reliefW + x]) - 32768;
     }
-    static constexpr int atlasW = 8192, atlasH = 4096;
-    static constexpr char path[] = ".data/earth.map";
     static constexpr char version[] = "GlobeMap02";
     static constexpr size_t length = sizeof(version) + w * h * sizeof(Cell) + Hex::stride * Hex::rows +
                                      reliefW * reliefH * 2 + atlasW * atlasH * 4;

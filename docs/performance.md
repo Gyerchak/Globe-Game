@@ -1,5 +1,17 @@
 # Performance update
 
+## Grand campaign · 30 December 2026
+
+A fixed-seed weather cache stores 512 × 256 signed noise samples, one byte each. The prevailing wind shifts the lookup independently on each latitude. Three interleaved GCC C++23 trials of 1,080 daily steps produced median times of 2.574 seconds before and 1.591 seconds after the change on the Ryzen 5 5600G. All daily weather and economy hashes matched for a full year on seed 19, both with and without route-based migration.
+
+The campaign simulation ran from 1444 to 2036 and replayed the same orders on Earth and a generated planet. Each run covered 592 years and 22 generations for the tested realm on seed 417. At the end, treasury balances were 485 gold on Earth and 562 on generated terrain. The first generated trial had 286,854 gold before the budget and starting territory changes. These runs test replay and long-term growth. A full history takes seconds to rebuild at load time.
+
+A Clang 23 release build on the RTX 3060 submitted 1,300 frames per scene after warm-up at 1600 × 900 with VSync off. Mean time including GPU drain was 0.417 ms for the political globe, 0.385 ms for Politics and 0.399 ms for Military. Respective 95th-percentile submission intervals were 0.903, 0.753 and 0.826 ms. These are isolated throughput samples with the clock paused. They do not predict frame time during a full day or month update.
+
+**Build regression.** Reusing simulation objects in the first council test build made Clang reject the LTO object format when the test link command omitted the compilation flags. This was introduced and corrected before release. The Makefile now retains link-time optimisation and explicitly enables test assertions. GCC and Clang both completed the test suites.
+
+## Original campaign
+
 Measured on 28 December 2026 on a Ryzen 5 5600G and NVIDIA GeForce RTX 3060, driver 620.85.02, KDE Wayland, SDL 3.4.22 and Clang 23. The baseline uses the source at `aed774e` with the same benchmark scenarios and live keyboard input disabled during captures. Both builds used the same map, resolution, quality and driver settings.
 
 ## Results

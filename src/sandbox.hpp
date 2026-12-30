@@ -69,6 +69,9 @@ struct Sandbox {
     struct Stats {
         int towns{}, markets{}, schools{}, regions{};
         int64_t education{};
+        std::array<int, 5> merit{};
+        int score = 0, rank = 0;
+        bool operator==(const Stats&) const = default;
     };
     std::vector<Stats> stats;
     std::array<int, 3> progress{};

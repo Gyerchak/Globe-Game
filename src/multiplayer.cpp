@@ -33,6 +33,8 @@ void App::multiplayer() {
     }
 }
 void App::leaveRoom() {
+    if (councilRoom())
+        sim = nullptr;
     if (client) {
         client.reset();
         game = Game(choice);
@@ -74,7 +76,7 @@ void App::hostRoom(bool resume) {
         string bind = interfaces.at(selectedInterface);
         auto now = std::chrono::system_clock::now().time_since_epoch().count();
         auto dir = quiet ? fs::path{} : resume ? lastRoom : hosted / std::to_string(now);
-        server = std::make_unique<net::Host>(bind, quiet ? 0 : net::defaultPort, dir);
+        server = std::make_unique<net::Host>(bind, quiet ? 0 : net::defaultPort, dir, hostYear);
         auto link = server->invite(bind);
         if (!quiet)
             net::writeInvite(dir / "invite.txt", link);
@@ -89,10 +91,23 @@ void App::copyInvite() {
         return;
     netNotice = SDL_SetClipboardText(invitation.c_str()) ? "Invite copied. Share it privately."
                                                          : "Clipboard unavailable";
-    if (mode == Mode::Campaign) {
+    if (mode == Mode::Campaign || councilRoom()) {
         panel = Panel::None;
         message(netNotice);
     }
+}
+void App::councilOrder(int code) {
+    auto& room = *client->match;
+    if (room.active() < 0)
+        return message("The campaign has ended");
+    if (!client->connected)
+        return message("Waiting for the server");
+    if (!client->mayAct())
+        return message("Wait for your seat to act");
+    if (code != Match::pass && !room.actionsLeft(client->seat))
+        return message("Pass to finish the month");
+    if (!client->submit(code == Match::pass ? Match::pass : Match::order(code, sim->selected)))
+        message("Order could not be sent");
 }
 bool App::network() {
     if (!client)
@@ -100,11 +115,13 @@ bool App::network() {
     try {
         if (server)
             server->poll();
+        // The server owns commands and time. Camera selection is never shared.
+        int localSelection = sim ? sim->selected : -1;
         if (!client->poll())
             return false;
         netNotice.clear();
         if (!client->connected) {
-            if (mode == Mode::Campaign)
+            if (mode == Mode::Campaign || councilRoom())
                 message(client->status);
             return true;
         }
@@ -121,6 +138,29 @@ bool App::network() {
         }
         auto& m = *client->match;
         bool joining = onlineRevision < 0;
+        if (m.cooperative()) {
+            sim = &m.localMap();
+            if (joining) {
+                mode = Mode::Sandbox;
+                hidden = false;
+                panel = Panel::None;
+                layer = grid = countryPage = desk = 0;
+                place(sim->planet.countries[0].capital);
+            } else if (localSelection >= 0 && localSelection != sim->selected)
+                sim->select(localSelection);
+            if (client->status != "Connected")
+                message(client->status);
+            else if (onlineRevision != m.revision() && !joining) {
+                if (m.active() < 0)
+                    message("The council campaign has ended");
+                else if (client->mayAct()) {
+                    message("Your turn in council");
+                    sound(true);
+                }
+            }
+            onlineRevision = m.revision();
+            return true;
+        }
         if (onlineRevision != m.revision()) {
             auto next = m.view(choice);
             bool passed = !joining && game.year != next.year;
@@ -177,9 +217,18 @@ void App::onlinePanel() {
     ui.rect({x + 30, y + 89, w - 60, 1}, lineColor);
     float l = x + 32;
     if (!client) {
-        ui.text(Small, {l, y + 123}, "HOST ON THIS COMPUTER", gold, 0, 1.8);
+        for (int i = 0; i < 4; i++) {
+            int year = std::array{0, 1444, 1836, 1936}[i];
+            button(
+                {l + i * 165.f, y + 102, 157, 36}, year ? format("Council {}", year) : "Age of Sail",
+                [this, year] { hostYear = year; },
+                year ? "Co-govern one country with 2-6 players" : "Compete as separate maritime powers",
+                hostYear == year);
+        }
         ui.text(Body, {l, y + 154},
-                "Choose a local network address for your friends to reach. Keep the game open.", paper);
+                hostYear ? "Share Aster on a generated world. Everyone passes to advance the month."
+                         : "Choose a local network address your friends can reach. Keep the game open.",
+                paper, 0, 0, 650);
         ui.text(Mono, {l, y + 201},
                 interfaces.at(selectedInterface) + "   /   TCP " + std::to_string(net::defaultPort), sea);
         button({x + 496, y + 181, 188, 40}, "Change address", [this] {
@@ -201,7 +250,9 @@ void App::onlinePanel() {
             {l + 334, y + 418, 318, 46}, "Rejoin last server", [this] { joinFile(lastInvitation); },
             "Uses your saved seat on this device", false, lastInvite);
         ui.text(Body, {l, y + 510},
-                netNotice.empty() ? "2-6 players   /   Unclaimed powers are controlled by the computer."
+                netNotice.empty() ? hostYear
+                                        ? "2-6 council seats   /   Two orders per player each month."
+                                        : "2-6 players   /   Unclaimed powers are controlled by the computer."
                                   : netNotice,
                 netNotice.empty() ? dim : gold, 0, 0, w - 64);
         ui.text(Mono, {l, y + 548}, "Esc   Back     /     M   Multiplayer     /     Ctrl + V   Join", dim);
@@ -220,8 +271,12 @@ void App::onlinePanel() {
         ui.rect(b, mine ? rgb(0x163f42) : hot ? rgb(0x22404b) : rgb(0x102632));
         ui.stroke(b, mine ? sea : hot ? gold : lineColor);
         ui.diamond({b.x + 19, b.y + 24}, 5, flag(f));
-        ui.text(Label, {b.x + 36, b.y + 23}, game.nations[f].name, flag(f));
-        ui.text(Small, {b.x + 36, b.y + 47}, game.ports[game.nations[f].home].name, dim, 0, .4f);
+        ui.text(Label, {b.x + 36, b.y + 23},
+                client->opening ? format("Seat {}", f + 1) : game.nations[f].name, flag(f));
+        ui.text(Small, {b.x + 36, b.y + 47},
+                client->opening ? format("Aster  /  {}", client->opening)
+                                : game.ports[game.nations[f].home].name,
+                dim, 0, .4f);
         ui.text(Small, {b.x + b.w - 15, b.y + 34},
                 mine    ? ready ? "YOU  /  READY" : "YOU"
                 : taken ? ready ? "READY" : "JOINED"
@@ -248,6 +303,7 @@ void App::demoRoom(bool play) {
     if (!quiet)
         throw std::logic_error("Preview requires isolated mode");
     multiplayer();
+    choice = 0;
     hostRoom(false);
     if (!client || !server)
         throw std::runtime_error("Preview host unavailable");
@@ -272,6 +328,29 @@ void App::demoRoom(bool play) {
         return;
     }
     key(SDLK_RETURN);
+    if (hostYear) {
+        await([&] { return mode == Mode::Sandbox && client->mayAct() && peer.match; });
+        action(Planet::Action::School);
+        await([&] { return peer.mayAct() && sim->planet.cells[sim->selected].school; });
+        int capital = sim->selected;
+        int target = sim->planet.countries[1].capital;
+        sim->select(target);
+        if (!peer.submit(Match::order(8, capital)))
+            throw std::runtime_error("Council recruit refused");
+        await([&] { return client->mayAct() && sim->strategy.strength() == 24; });
+        if (sim->selected != target)
+            throw std::runtime_error("Shared selection");
+        place(capital);
+        advanceMonth();
+        await([&] { return peer.mayAct(); });
+        if (!peer.submit(Match::pass))
+            throw std::runtime_error("Council pass refused");
+        await([&] { return sim->planet.ticks == Planet::month; });
+        desk = 2;
+        noticeUntil = 0;
+        frame(.016f);
+        return;
+    }
     await([&] { return mode == Mode::Campaign && client->mayAct() && peer.match; });
     focus(1);
     order(Order::Settle);

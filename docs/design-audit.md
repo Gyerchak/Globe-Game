@@ -2,7 +2,7 @@
 
 ## Crowns & Countries · 30 December 2026
 
-The [grand campaign](world.md) is the default starting point. The political map keeps the original globe, hex picking, topography, climate, asymmetric provinces, roads and terrain editor. Country selection, cabinets, families, economic orders, war, research and decisions use one simulation. Dates, fictional houses, the balance numbers and victory goals are game design choices. No files from the reference games were imported.
+The [grand campaign](world.md) is the default starting point. The 0.6 council mode lets two to six players govern Aster together. The final score combines population, territory, trade, resident knowledge and wellbeing. The political map keeps the original globe, hex picking, topography, climate, asymmetric provinces, roads and terrain editor. Country selection, cabinets, families, economic orders, war, research and decisions use one simulation. Dates, fictional houses, the balance numbers and victory goals are game design choices. No files from the reference games were imported.
 
 | Design reference | Globe implementation | Bounds |
 | --- | --- | --- |
@@ -18,11 +18,11 @@ The [grand campaign](world.md) is the default starting point. The political map 
 
 The [world sandbox](world.md) adds a separate simulation to the original Age of Sail game. It covers seeded terrain with age, core and radius controls, drainage and erosion, latitude-dependent land and sea provinces, editable capitals, climate, weather, biomes, goods, soil, forests, settlement, population, AI countries, roads, migration, trade and knowledge spread. It uses the prototype clock with ten-minute steps, thirty-day months and fifteen speed settings plus pause. These are simplified gameplay models. Earth uses resampled elevations and generated societies. The generated planets use modeled ocean depths.
 
-**Version 0.3** adds a globe terrain editor, heightmap exchange, a country ledger, army recruitment and movement, military training, pacts, battles, peace payments, annexation and three inventions. The [world guide](world.md) describes the limits. **Version 0.4** adds the GEBCO 2024 ocean grid, signed readings and a seafloor layer. The simulation still leaves custom elevations for inland seas, detailed population identity groups, independent army formations, negotiated multi-party peace terms, historical price markets, hourly weather and the early prototype's full set of province values outside the simulation. The ten-minute clock governs time. Weather evolves by day and the economy by month.
+**Version 0.3** adds a globe terrain editor, heightmap exchange, a country ledger, army recruitment and movement, military training, pacts, battles, peace payments, annexation and three inventions. The [world guide](world.md) describes the limits. **Version 0.4** adds the GEBCO 2024 ocean grid, signed readings and a seafloor layer. At v0.4, the simulation left custom elevations for inland seas, detailed population identity groups, independent army formations, negotiated multi-party peace terms, historical price markets, hourly weather and the early prototype's full set of province values outside the simulation. The ten-minute clock governs time. Weather evolves by day and the economy by month.
 
 The following table records the state of the original **v0.1.0 maritime campaign** against the historical checklist. It does not rate later sandbox features.
 
-**Multiplayer** comes from the current request. The [hosted mode](multiplayer.md) adds two to six people, a dedicated or in-game host, a lobby, rotating turns and consent for player trade pacts. Those decisions are new. No recovered historical specification established the player count or networking rules. The checklist below covers the underlying solo simulation.
+**Age of Sail multiplayer** comes from the current request. The [hosted mode](multiplayer.md) adds two to six people, a dedicated or in-game host, a lobby, rotating turns and consent for player trade pacts. Those decisions are new. No recovered historical specification established the player count or networking rules. The checklist below covers the underlying solo simulation.
 
 ## June 29 plan against the original maritime campaign
 

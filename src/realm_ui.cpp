@@ -44,6 +44,8 @@ string shortNumber(int n) {
 }
 } // namespace
 void App::decree(Office office, int i) {
+    if (councilRoom())
+        return councilOrder(int(office) + i);
     auto error = sim->decree(office, i);
     if (!error.empty())
         return message(error);
@@ -52,6 +54,8 @@ void App::decree(Office office, int i) {
     checkpoint();
 }
 void App::advanceMonth() {
+    if (councilRoom())
+        return councilOrder(Match::pass);
     if (!sim || sim->planet.ticks >= sim->limit)
         return;
     sim->planet.speed = 15;
@@ -150,15 +154,29 @@ void App::realmUI() {
     ui.text(Mono, {right + 77, 44},
             format("{:02}:{:02}  {}", date.hour, date.minute,
                    ended           ? "ENDED"
+                   : councilRoom() ? "COUNCIL"
                    : p.speed == 15 ? "PAUSED"
                                    : "RUNNING"),
             gold, .5f);
-    button({right + 154, 11, 34, 39}, "-", [this] { changeSpeed(-1); }, "Slower");
-    ui.text(Mono, {right + 212, 31}, format("x{:02}", s.rate), paper, .5f);
-    button({right + 236, 11, 34, 39}, "+", [this] { changeSpeed(1); }, "Faster");
-    button(
-        {right + 280, 11, 86, 39}, p.speed == 15 ? "Play" : "Pause", [this] { changeSpeed(0); },
-        "Start or stop time   [Space]", p.speed == 15, !ended);
+    if (councilRoom()) {
+        auto& m = *client->match;
+        auto id = client->seat;
+        ui.text(Small, {right + 258, 18},
+                format("YOUR SEAT {}    /    {} ORDERS LEFT", id + 1, m.actionsLeft(id)), sky, .5f, 0, 211);
+        ui.text(Bold, {right + 258, 42},
+                !client->connected ? string("Reconnecting...")
+                : m.active() < 0   ? string("Campaign ended")
+                : m.active() == id ? string("Your turn")
+                                   : format("Seat {} to act", m.active() + 1),
+                client->mayAct() ? sea : gold, .5);
+    } else {
+        button({right + 154, 11, 34, 39}, "-", [this] { changeSpeed(-1); }, "Slower");
+        ui.text(Mono, {right + 212, 31}, format("x{:02}", s.rate), paper, .5f);
+        button({right + 236, 11, 34, 39}, "+", [this] { changeSpeed(1); }, "Faster");
+        button(
+            {right + 280, 11, 86, 39}, p.speed == 15 ? "Play" : "Pause", [this] { changeSpeed(0); },
+            "Start or stop time   [Space]", p.speed == 15, !ended);
+    }
     button(
         {right + 376, 11, 103, 39}, "Almanac", [this] { panel = Panel::WorldMenu; },
         "Guide, editor, save and exit");
@@ -177,7 +195,11 @@ void App::realmUI() {
     // A compact outliner doubles as navigation to the home, war and foreign capitals.
     float rx = width - 226, r = rx + 15;
     realmBox({rx, 75, 211, 284});
-    ui.text(Small, {r, 98}, "THE REALM", gold, 0, 1.6);
+    ui.text(Small, {r, 98}, format("RANK  {} / {}", s.stats[0].rank, s.stats.size()), gold, 0, 1.3);
+    registerBox({r, 80, 181, 31}, [this] {
+        countryPage = (sim->stats[0].rank - 1) / 12;
+        panel = Panel::Census;
+    });
     ui.text(Mono, {rx + 196, 98}, st.era == 2 ? "ARMOUR" : st.era ? "INDUSTRY" : "CROWNS", sky, 1);
     ui.rect({r, 114, 181, 1}, brass);
     auto monitor = [&](int index, string_view text, string value, Color tint, int page) {
@@ -206,14 +228,27 @@ void App::realmUI() {
     ui.text(Small, {r + 90, 337},
             format("Schools {}  /  Markets {}  /  Roads {}", s.progress[0], s.progress[1], s.progress[2]),
             gold, .5f, 0, 180);
-    if (news.remaining > 0) {
+    if (ended) {
+        realmBox({rx, 369, 211, 111});
+        ui.text(Small, {r, 391}, "FINAL STANDINGS", gold, 0, 1.2);
+        ui.text(Label, {r, 417},
+                s.stats[0].rank == 1 ? "Victory" : format("Rank {} / {}", s.stats[0].rank, s.stats.size()),
+                paper);
+        button(
+            {r, 434, 181, 32}, "See results",
+            [this] {
+                countryPage = 0;
+                panel = Panel::Census;
+            },
+            {}, true);
+    } else if (news.remaining > 0) {
         realmBox({rx, 369, 211, 111});
         ui.text(Small, {r, 391}, format("DECISION   /   {} MO LEFT", news.remaining), gold, 0, 1.1, 181);
         ui.text(Bold, {r, 416}, news.title, paper, 0, 0, 181);
         button(
             {r, 434, 181, 32}, "Read dispatch", [this] { desk = 7; }, "Choose a response before the deadline",
             true);
-    } else if (s.canChoose()) {
+    } else if (s.canChoose() && !councilRoom()) {
         realmBox({rx, 369, 211, 111});
         ui.text(Small, {r, 392}, "BEFORE YOU BEGIN", gold, 0, 1.1f);
         ui.text(Body, {r, 417}, "Choose any realm to rule.", paper, 0, 0, 181);
@@ -417,7 +452,7 @@ void App::realmUI() {
                 207);
         button(
             gridButton(0, 279), "Countries", [this] { panel = Panel::Census; }, "Select a capital   [Tab]");
-        if (s.canChoose() && c.owner > 0)
+        if (s.canChoose() && !councilRoom() && c.owner > 0)
             button(
                 gridButton(1, 279), "Rule here",
                 [this, id = c.owner] {
@@ -499,7 +534,7 @@ void App::realmUI() {
         auto& ledger = s.treasury;
         heading("Treasury", format("{} GOLD     /     {:+} LAST MONTH", home.gold, s.netGold));
         auto lines = ledger.lines();
-        if (!p.ticks)
+        if (p.ticks < Planet::month)
             lines[5] = "Opening balance  " + to_string(home.gold) + "g";
         for (size_t i = 0; i < lines.size(); ++i)
             note(210 + 28.f * i, lines[i], i == 0 ? gold : paper);
@@ -514,7 +549,7 @@ void App::realmUI() {
     } else {
         heading("Chronicle", format("SINCE {}   /   HOUSE {}", s.opening, house.house));
         float bottom = 200;
-        if (news.remaining) {
+        if (news.remaining && !ended) {
             ui.text(Label, {l, 209}, news.title, gold, 0, 0, 306);
             auto text = string_view(news.description);
             float y = 235;
@@ -546,7 +581,9 @@ void App::realmUI() {
                 row(245 + 32.f * i, std::array{"Schools", "Markets", "Road links"}[i],
                     format("{} / {}", s.progress[i], goal), s.progress[i] >= goal ? sea : paper);
             }
-            bottom = 345;
+            const auto& score = s.stats[0];
+            note(343, format("World rank {}    /    {} points of 500", score.rank, score.score), gold);
+            bottom = 376;
         }
         section(bottom, "RECENT EVENTS");
         bottom += 37;
